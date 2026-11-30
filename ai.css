@@ -16,3 +16,12 @@
 .ai-card ol{padding-left:22px;line-height:1.6}
 .ai-alert{border-left:3px solid #bb7b38;padding:10px 12px;background:rgba(187,123,56,.08);border-radius:8px;font-size:.85rem}
 @media(max-width:700px){.ai-columns{grid-template-columns:1fr}}
+
+@media (max-width: 600px) {
+  .bottom-nav button {
+    min-width: 0;
+    flex: 1 1 0;
+    padding-inline: 1px;
+    min-height: 44px;
+  }
+}
