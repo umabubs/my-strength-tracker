@@ -67,9 +67,10 @@
     </div>`;
   }
 
-  function page(programmeName) {
-    return `<div id="online-exercise-search"${programmeName ? ` data-programme="${escape(programmeName)}"` : ''}>
-      <button type="button" class="back" data-page="custom">← ${programmeName ? 'Edit ' + escape(programmeName) : 'Custom workout'}</button>
+  function page(programmeName, sessionAction) {
+    const backLabel = sessionAction ? 'Edit this workout' : programmeName ? 'Edit ' + programmeName : 'Custom workout';
+    return `<div id="online-exercise-search"${programmeName ? ` data-programme="${escape(programmeName)}"` : ''}${sessionAction ? ` data-session-action="${sessionAction}"` : ''}>
+      <button type="button" class="back" data-page="${sessionAction ? 'session-exercises' : 'custom'}">← ${escape(backLabel)}</button>
       <h1>Search online exercises</h1>
       <form class="panel stack" id="online-search-form">
         <label class="field-label" for="online-exercise-query">Exercise name</label>
@@ -121,7 +122,7 @@
           ${guide(exercise)}
           <div class="action-row">
             <button type="button" class="btn secondary" id="online-exercise-discard">Discard</button>
-            <button type="button" class="btn primary" id="online-exercise-add">Add to ${screen.dataset.programme ? escape(screen.dataset.programme) : 'custom workout'}</button>
+            <button type="button" class="btn primary" id="online-exercise-add">${screen.dataset.sessionAction === 'replace' ? 'Replace exercise' : screen.dataset.sessionAction === 'add' ? 'Add to this workout' : 'Add to ' + (screen.dataset.programme ? escape(screen.dataset.programme) : 'custom workout')}</button>
           </div>
         </section>`;
         const zoom = results.querySelector('#online-exercise-zoom');

@@ -152,3 +152,25 @@ exercise-motion h2,
 
 .programme-selection{max-height:260px;overflow:auto;overscroll-behavior:contain;padding:8px;border:1px solid var(--border);border-radius:10px}
 .programme-selection .small-link{min-height:44px}
+
+.summary-grid.stats-two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.guide-search-label{display:block;margin:16px 0 6px}
+.machine-guides summary,.exercise-progress-values summary{cursor:pointer;font-weight:750;padding-block:6px}
+.exercise-progress-chart{display:block;width:min(100%,620px);height:auto;align-self:center;color:var(--muted)}
+.exercise-progress-chart text{fill:currentColor;font-size:11px}
+.progress-metrics{margin:4px 0}
+.exercise-progress-values table{width:100%;border-collapse:collapse;text-align:left}
+.exercise-progress-values th,.exercise-progress-values td{padding:8px 4px;border-bottom:1px solid var(--border)}
+
+.programme-exercise{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.programme-exercise-actions{display:flex;align-items:center;gap:3px;flex-shrink:0}
+.programme-exercise-actions .btn{min-width:44px;min-height:44px;padding:4px}
+.programme-exercise-actions .btn:disabled{opacity:.35;cursor:default}
+.programme-selection h3{margin:4px 0 0}
+.cardio-card h3{margin:0 0 8px}
+.cardio-card h4{margin:0}
+.cardio-machines{margin:0 0 12px}
+.cardio-machines button{min-height:44px}
+
+.workout-edit-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:4px;flex-shrink:0}
+.workout-edit-actions .btn{min-height:44px}
