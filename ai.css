@@ -12,6 +12,8 @@
 .ai-muted{font-size:.85rem;opacity:.8;line-height:1.55}
 .ai-machine-choice{display:flex;gap:8px;flex-wrap:wrap}
 .ai-guide-illustration{width:100%;max-height:230px;object-fit:contain;background:#fff;border-radius:10px}
+#ai-exercise-art[hidden]{display:none}
+#ai-exercise-art img{max-height:230px}
 .ai-pill{display:inline-block;border-radius:50px;padding:4px 10px;background:#e5efe8;color:#17472d;margin:3px;font-size:.78rem}
 .ai-card ol{padding-left:22px;line-height:1.6}
 .ai-alert{border-left:3px solid #bb7b38;padding:10px 12px;background:rgba(187,123,56,.08);border-radius:8px;font-size:.85rem}

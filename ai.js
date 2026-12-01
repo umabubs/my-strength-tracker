@@ -3,14 +3,35 @@
 (() => {
   const cataloguePromise = fetch('./machines.json').then(r => { if (!r.ok) throw Error('Machine catalogue unavailable'); return r.json(); });
   const settingsKey='my-strength-ai-beta-settings';
+  const backExtensionArt='./images/back-extension-45.webp';
+  const backExtensionNames=new Set([
+    'hyperextension', 'hyperextensions', 'hyperextension bench',
+    'back extension', 'back extensions', 'back extension bench', '45 back extension',
+    '45 degree back extension', '45 degree back extension bench',
+    '45 degree hyperextension bench', '45 hyperextension bench',
+    'roman chair back extension', 'hyperextension bench back extension bench',
+  ]);
+  const workoutArt=new Map([
+    ['treadmill','./images/ua8.webp'],
+    ['treadmill run','./images/ua8.webp'],
+    ['upright exercise bike','./images/ub8.webp'],
+    ['seated calf raise','./images/lb5.webp'],
+    ['seated calf raise machine','./images/lb5.webp'],
+    ['kneeling cable crunch','./images/ua7.webp'],
+  ]);
   let photoData=null, fileName='', suggested=null, machineList=[], busy=false, choice=null;
   function settings(){try{return JSON.parse(localStorage.getItem(settingsKey))||{}}catch{return {}}}
   function clean(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
   function el(sel){return document.querySelector(sel)}
+  function illustrationFor(name){
+    const label=name.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+    return backExtensionNames.has(label)?backExtensionArt:workoutArt.get(label)||null;
+  }
   function page(){return `<section class="ai-page">
    <span class="kicker">MY STRENGTH · EXPERIMENTAL</span><h1>AI Machine Guide</h1>
    <p class="subtitle">Scan a gym machine, confirm the suggested match, learn how to use it and add the exercise to your actual workout.</p>
-   <div class="ai-alert"><b>Beta:</b> Only four machine types are supported. AI suggestions may be incorrect. Confirm the equipment and follow its own instructions and safety labels. No form analysis, rep counting or body-photo tracking is included yet.</div>
+   <p><button type="button" class="ai-btn" data-page="online-exercises">Search exercises online</button></p>
+   <div class="ai-alert"><b>Beta:</b> Confirm the suggested machine name before adding it to your workout. Reviewed guides are available for the machines in the catalogue below.</div>
    <div class="ai-columns" style="margin-top:15px">
     <section class="ai-card"><h2>1. Scan a machine</h2>
      <div class="ai-controls"><label class="ai-btn ai-btn-primary" for="ai-camera">Take photo</label><input class="ai-file" id="ai-camera" type="file" accept="image/*" capture="environment"><label class="ai-btn" for="ai-upload">Choose photo</label><input class="ai-file" id="ai-upload" type="file" accept="image/*"></div>
@@ -20,11 +41,11 @@
      <p id="ai-status" class="ai-muted" role="status">Select a photo to begin, or choose a machine below without AI.</p>
      <div id="ai-suggestions"></div>
      </section>
-    <section class="ai-card"><h2>2. Learn & add to workout</h2><div id="ai-guide"><p class="ai-muted">Choose one of the supported machines to see verified guidance.</p></div></section>
+    <section class="ai-card"><h2>2. Learn & add to workout</h2><div id="ai-guide"><p class="ai-muted">Scan a machine to add it to your workout, or choose a reviewed guide below.</p></div></section>
    </div>
    <section class="ai-card"><h2>Choose a machine manually</h2><div id="ai-catalogue" class="ai-machine-choice"></div></section>
    <details class="ai-card"><summary><b>Connect to Cloudflare AI</b></summary>
-    <p class="ai-muted">Use the public URL of your own Cloudflare Worker. Do not enter your OpenAI API key here. That key belongs in Cloudflare's secret settings.</p>
+    <p class="ai-muted">Enter your Cloudflare Worker URL and your private scan access code. The Anthropic API key is stored in Cloudflare.</p>
     <label for="ai-endpoint">Worker URL</label><input id="ai-endpoint" class="ai-field" type="url" placeholder="https://my-strength-ai.your-subdomain.workers.dev" autocomplete="url">
     <label for="ai-code">Private beta access code (not your API key)</label><input id="ai-code" class="ai-field" type="password" placeholder="Access code you configured in Cloudflare" autocomplete="off">
     <button class="ai-btn ai-btn-primary" id="ai-save-settings" type="button">Save connection on this device</button>
@@ -46,11 +67,68 @@
   function showResult(result){const target=el('#ai-suggestions');if(!target)return;target.replaceChildren();
     const id=result.machine;
     const selected=machineList.find(x=>x.id===id);
-    const p=document.createElement('p');p.className='ai-muted';p.textContent=selected?`Tentative match: ${selected.name}. Confirm this looks like your equipment.`:'AI could not confidently identify one of the four supported machines. Select manually or take another photo.';target.append(p);
+    const name=selected?.name||result.machine_name?.trim();
+    const p=document.createElement('p');p.className='ai-muted';p.textContent=name?`Tentative match: ${name}. Confirm this looks like your equipment.`:'AI could not confidently identify the machine. Try retaking the photo with the full machine and its label visible.';target.append(p);
+    if(name&&!selected)renderNamedExercise(name);
     if(selected){const btn=document.createElement('button');btn.type='button';btn.className='ai-btn ai-btn-primary';btn.textContent='Confirm '+selected.name;btn.onclick=()=>renderGuide(selected);target.append(btn)}
     if(result.alternatives?.length){const wrap=document.createElement('div');wrap.className='ai-machine-choice';result.alternatives.forEach(id=>{const m=machineList.find(x=>x.id===id);if(!m)return;const btn=document.createElement('button');btn.className='ai-btn';btn.textContent=m.name;btn.onclick=()=>renderGuide(m);wrap.append(btn)});target.append(wrap)}
   }
+  function renderNamedExercise(name){
+    const guide=el('#ai-guide');
+    if(!guide)return;
+    guide.innerHTML=`<form id="ai-named-exercise">
+      <label for="ai-exercise-name">Confirm or edit the exercise name</label>
+      <input id="ai-exercise-name" class="ai-field" type="text" maxlength="100" required>
+      <label for="ai-exercise-unit">Log exercise by</label>
+      <select id="ai-exercise-unit" class="ai-field">
+        <option value="kg">Weight and reps</option>
+        <option value="min">Minutes</option>
+      </select>
+      <button type="button" id="ai-exercise-art" class="detail-zoom" hidden>
+        <img class="ai-guide-illustration" alt="">
+        <span>Enlarge illustration</span>
+      </button>
+      <p class="ai-muted">Check the instructions on the equipment. A reviewed guide is unavailable for this machine.</p>
+      <button type="submit" class="ai-btn ai-btn-primary">Add to my workout</button>
+      <p id="ai-exercise-status" class="ai-muted" role="status"></p>
+    </form>`;
+    const field=el('#ai-exercise-name');
+    field.value=name;
+    const unit=el('#ai-exercise-unit');
+    if(/\btreadmill\b|\bexercise bike\b|\bstationary bike\b|\belliptical\b|\bstair climber\b/i.test(name))unit.value='min';
+    const art=el('#ai-exercise-art');
+    const updateArt=()=>{
+      const source=illustrationFor(field.value);
+      art.hidden=!source;
+      if(source){
+        const image=art.querySelector('img');
+        image.src=source;
+        image.alt=source===backExtensionArt?'Anatomical illustration of a 45-degree back extension':'Anatomical illustration for '+field.value.trim();
+      }
+    };
+    updateArt();
+    field.addEventListener('input',updateArt);
+    art.onclick=()=>{
+      const source=illustrationFor(field.value);
+      if(source)window.MyStrengthShowArt?.(field.value.trim(),source);
+    };
+    el('#ai-named-exercise').onsubmit=event=>{
+      event.preventDefault();
+      const label=field.value.trim();
+      if(!label){
+        el('#ai-exercise-status').textContent='Enter an exercise name.';
+        field.focus();
+        return;
+      }
+      if(!window.MyStrengthAddNamedMachine?.(label,unit.value)){
+        el('#ai-exercise-status').textContent='The exercise could not be added. Check its name and try again.';
+      }
+    };
+  }
   async function changeFile(f){if(!f)return;photoData=null;const btn=el('#ai-scan');if(btn)btn.disabled=true;status('Preparing the photo…');
+    suggested=null;
+    el('#ai-suggestions').replaceChildren();
+    if(el('#ai-named-exercise'))el('#ai-guide').textContent='Scan the photo to add this machine to your workout.';
     try{
       if(!/^image\/(jpeg|png|webp|heic|heif)$/.test(f.type)&&!/^image\//.test(f.type))throw Error('Please choose an image file.');
       if(f.size>20*1024*1024)throw Error('Please choose an image smaller than 20 MB.');
@@ -59,20 +137,28 @@
       canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
       photoData=canvas.toDataURL('image/jpeg',.78);fileName=f.name;
       const preview=el('#ai-preview');preview.src=photoData;preview.hidden=false;
-      el('#ai-photo-caption').textContent='Image ready. It will be sent to your configured Cloudflare Worker only when you tap Identify.';
+      el('#ai-photo-caption').textContent='Image ready. When you tap Identify, your Cloudflare Worker sends the photo to Claude to identify the machine.';
       btn.disabled=false;status('Photo ready. Tap Identify machine with AI.');
     }catch(err){status(err.message||'Could not read this photo. Try JPEG or PNG.')}
   }
   async function scan(){if(!photoData||busy)return;const config=settings();if(!config.endpoint){status('Set up your Cloudflare Worker URL below first. You can still choose a machine manually.');return}
     if(!config.code){status('Enter the private beta access code in the Cloudflare connection settings.');return}
     let url;try{url=new URL(config.endpoint);if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw Error();}catch{status('Enter a valid HTTPS Worker URL.');return}
+    const scannedPhoto=photoData;
+    suggested=null;
+    el('#ai-suggestions').replaceChildren();
+    if(el('#ai-named-exercise'))el('#ai-guide').textContent='Waiting for a machine suggestion…';
     busy=true;el('#ai-scan').disabled=true;status('Asking your AI to identify the machine…');
     try{const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),25000);
-      let response;try{response=await fetch(url.href.replace(/\/$/,'')+'/scan',{method:'POST',headers:{'Content-Type':'application/json','X-MyStrength-Access':config.code},body:JSON.stringify({image:photoData}),signal:controller.signal})}finally{clearTimeout(timeout)}
-      const body=await response.json().catch(()=>({}));if(!response.ok)throw Error(body.error||`AI service returned ${response.status}`);
-      if(!body||!(body.machine===null||typeof body.machine==='string')||!Array.isArray(body.alternatives))throw Error('Unexpected AI response');
-      showResult(body);status(body.machine?'AI suggestion ready. Please verify it before use.':'No reliable machine match. Choose from the catalogue below.');
-    }catch(err){status(err.name==='AbortError'?'The scan timed out. Try again.':(err.message==='Failed to fetch'?'Could not connect to Cloudflare. Check the Worker URL and its CORS setting.':err.message))}
+      let response;try{response=await fetch(url.href.replace(/\/$/,'')+'/scan',{method:'POST',headers:{'Content-Type':'application/json','X-MyStrength-Access':config.code},body:JSON.stringify({image:scannedPhoto}),signal:controller.signal})}finally{clearTimeout(timeout)}
+      const body=await response.json().catch(()=>({}));
+      if(photoData!==scannedPhoto)return;
+      if(!response.ok)throw Error(body.error||`AI service returned ${response.status}`);
+      if(!body||!(body.machine===null||typeof body.machine==='string')||(body.machine_name!=null&&typeof body.machine_name!=='string')||!Array.isArray(body.alternatives))throw Error('Unexpected AI response');
+      suggested=body;
+      if(body.machine_name&&!machineList.some(machine=>machine.id===body.machine))choice=null;
+      showResult(body);status(body.machine||body.machine_name?'AI suggestion ready. Please verify it before use.':'No reliable machine match.');
+    }catch(err){if(photoData===scannedPhoto)status(err.name==='AbortError'?'The scan timed out. Try again.':(err.message==='Failed to fetch'?'Could not connect to Cloudflare. Check the Worker URL and its CORS setting.':err.message))}
     finally{busy=false;const btn=el('#ai-scan');if(btn)btn.disabled=!photoData}
   }
   async function mounted(){
@@ -85,8 +171,9 @@
     el('#ai-save-settings').onclick=()=>{let endpoint=el('#ai-endpoint').value.trim().replace(/\/$/,'');let code=el('#ai-code').value.trim();
       if(endpoint){try{const url=new URL(endpoint);if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw Error()}catch{status('Enter a valid HTTPS URL without credentials or query parameters.');return}}
       localStorage.setItem(settingsKey,JSON.stringify({endpoint,code}));status('Cloudflare connection settings saved on this device.');};
+    if(suggested)showResult(suggested);
     if(choice)renderGuide(choice);
     if(photoData){el('#ai-preview').src=photoData;el('#ai-preview').hidden=false;el('#ai-scan').disabled=false;el('#ai-photo-caption').textContent='Photo ready.'}
   }
-  window.MyStrengthAI={page,mounted};
+  window.MyStrengthAI={page,mounted,illustrationFor};
 })();

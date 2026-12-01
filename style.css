@@ -140,3 +140,15 @@ exercise-motion h2,
 .motion-play[hidden] {
   display: none;
 }
+
+.builder-result{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
+.builder-result .builder-ex{width:100%;min-width:0}
+.builder-result>button:last-child{min-height:44px}
+.exercise-bodyweight{margin:8px 0 4px}
+
+#online-search-results{display:grid;gap:8px}
+#online-search-results ol{padding-inline-start:24px}
+#online-search-results li{margin-block:6px}
+
+.programme-selection{max-height:260px;overflow:auto;overscroll-behavior:contain;padding:8px;border:1px solid var(--border);border-radius:10px}
+.programme-selection .small-link{min-height:44px}
