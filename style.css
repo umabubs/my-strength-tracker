@@ -174,3 +174,20 @@ exercise-motion h2,
 
 .workout-edit-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:4px;flex-shrink:0}
 .workout-edit-actions .btn{min-height:44px}
+
+.brand-icon img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.profile-greeting { gap: 12px; margin: 0 0 16px; align-items: baseline; }
+.profile-greeting p { margin: 0; font-size: 1rem; font-weight: 650; }
+.profile-grid, .treadmill-fields { display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#training-profile label, .treadmill-fields label, .programme-scope { display: grid; gap: 5px; font-size: .88rem; }
+#training-profile .choice-row { display: flex; }
+#training-profile input[type=number], #training-profile input[name=name], #training-profile select,
+.treadmill-fields input, .treadmill-fields select, .programme-scope select { width: 100%; min-width: 0; }
+#training-profile fieldset { min-width: 0; margin: 0; border: 1px solid var(--line, #c4ccd3); padding: 12px; border-radius: 12px; }
+#training-profile fieldset[hidden], #profile-minutes[hidden] { display: none; }
+#training-profile legend { font-weight: 700; padding: 0 5px; }
+#home-profile > * + * { margin-top: 10px; }
+.treadmill-fields { padding: 0 0 10px; }
+.guide-steps { margin: 0; padding-inline-start: 24px; }
+.guide-steps li + li { margin-top: .5em; }
+@media (max-width: 540px) { .profile-grid { grid-template-columns: 1fr; } }
