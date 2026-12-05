@@ -25,12 +25,12 @@
   function el(sel){return document.querySelector(sel)}
   function illustrationFor(name){
     const label=name.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-    return backExtensionNames.has(label)?backExtensionArt:workoutArt.get(label)||null;
+    return window.MyStrengthCatalogueArt?.(name)||(backExtensionNames.has(label)?backExtensionArt:workoutArt.get(label)||null);
   }
   function page(){return `<section class="ai-page">
    <span class="kicker">MY STRENGTH · EXPERIMENTAL</span><h1>AI Machine Guide</h1>
    <p class="subtitle">Scan a gym machine, confirm the suggested match, learn how to use it and add the exercise to your actual workout.</p>
-   <p><button type="button" class="ai-btn" data-page="online-exercises">Search exercises online</button></p>
+   <p><button type="button" class="ai-btn" data-page="guide">Search all exercises</button></p>
    <div class="ai-alert"><b>Beta:</b> Confirm the suggested machine name before adding it to your workout. Reviewed guides are available for the machines in the catalogue below.</div>
    <div class="ai-columns" style="margin-top:15px">
     <section class="ai-card"><h2>1. Scan a machine</h2>
@@ -125,41 +125,102 @@
       }
     };
   }
-  async function changeFile(f){if(!f)return;photoData=null;const btn=el('#ai-scan');if(btn)btn.disabled=true;status('Preparing the photo…');
+  async function preparePhoto(file){
+    if(!file.type.startsWith('image/'))throw Error('Please choose an image file.');
+    if(file.size>20*1024*1024)throw Error('Please choose an image smaller than 20 MB.');
+    const bitmap=await createImageBitmap(file);
+    try {
+      const scale=Math.min(1,1280/Math.max(bitmap.width,bitmap.height));
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+      canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+      canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+      return canvas.toDataURL('image/jpeg',.78);
+    } finally {bitmap.close();}
+  }
+
+  async function requestIdentification(photo, purpose){
+    const config=settings();
+    if(!config.endpoint||!config.code)throw Error('Connect your Cloudflare Worker in AI Scan first. You can also enter equipment by name.');
+    let url;
+    try {
+      url=new URL(config.endpoint);
+      if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw Error();
+    } catch {throw Error('Enter a valid HTTPS Worker URL in AI Scan.');}
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),25000);
+    try {
+      const response=await fetch(url.href.replace(/\/$/,'')+'/scan',{
+        method:'POST',
+        headers:{'Content-Type':'application/json','X-MyStrength-Access':config.code},
+        body:JSON.stringify({image:photo,...(purpose?{purpose}:{})}),
+        signal:controller.signal
+      });
+      const body=await response.json().catch(()=>({}));
+      if(!response.ok)throw Error(body.error||'AI service returned '+response.status);
+      if(!body||!(body.machine===null||typeof body.machine==='string')||
+        (body.machine_name!=null&&typeof body.machine_name!=='string')||!Array.isArray(body.alternatives))
+        throw Error('Unexpected AI response.');
+      return body;
+    } catch (error) {
+      if(error.name==='AbortError')throw Error('The scan timed out. Try again.');
+      if(error.message==='Failed to fetch')throw Error('Could not connect to Cloudflare. Check the Worker URL and its CORS setting.');
+      throw error;
+    } finally {clearTimeout(timeout);}
+  }
+
+  async function identifyFile(file){
+    const photo=await preparePhoto(file);
+    const [result,machines]=await Promise.all([requestIdentification(photo,'home-equipment'),cataloguePromise.catch(()=>[])]);
+    return result.machine_name||machines.find(machine=>machine.id===result.machine)?.name||null;
+  }
+
+  async function changeFile(file){
+    if(!file)return;
+    photoData=null;
+    const button=el('#ai-scan');
+    button.disabled=true;
+    status('Preparing the photo…');
     suggested=null;
     el('#ai-suggestions').replaceChildren();
     if(el('#ai-named-exercise'))el('#ai-guide').textContent='Scan the photo to add this machine to your workout.';
-    try{
-      if(!/^image\/(jpeg|png|webp|heic|heif)$/.test(f.type)&&!/^image\//.test(f.type))throw Error('Please choose an image file.');
-      if(f.size>20*1024*1024)throw Error('Please choose an image smaller than 20 MB.');
-      let bitmap=await createImageBitmap(f);
-      let scale=Math.min(1,1280/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement('canvas');canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);
-      canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
-      photoData=canvas.toDataURL('image/jpeg',.78);fileName=f.name;
-      const preview=el('#ai-preview');preview.src=photoData;preview.hidden=false;
+    try {
+      const prepared=await preparePhoto(file);
+      if(!button.isConnected)return;
+      photoData=prepared;
+      fileName=file.name;
+      const preview=el('#ai-preview');
+      preview.src=photoData;
+      preview.hidden=false;
       el('#ai-photo-caption').textContent='Image ready. When you tap Identify, your Cloudflare Worker sends the photo to Claude to identify the machine.';
-      btn.disabled=false;status('Photo ready. Tap Identify machine with AI.');
-    }catch(err){status(err.message||'Could not read this photo. Try JPEG or PNG.')}
+      button.disabled=false;
+      status('Photo ready. Tap Identify machine with AI.');
+    } catch (error) {status(error.message||'Could not read this photo. Try JPEG or PNG.');}
   }
-  async function scan(){if(!photoData||busy)return;const config=settings();if(!config.endpoint){status('Set up your Cloudflare Worker URL below first. You can still choose a machine manually.');return}
-    if(!config.code){status('Enter the private beta access code in the Cloudflare connection settings.');return}
-    let url;try{url=new URL(config.endpoint);if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw Error();}catch{status('Enter a valid HTTPS Worker URL.');return}
+
+  async function scan(){
+    if(!photoData||busy)return;
     const scannedPhoto=photoData;
     suggested=null;
     el('#ai-suggestions').replaceChildren();
     if(el('#ai-named-exercise'))el('#ai-guide').textContent='Waiting for a machine suggestion…';
-    busy=true;el('#ai-scan').disabled=true;status('Asking your AI to identify the machine…');
-    try{const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),25000);
-      let response;try{response=await fetch(url.href.replace(/\/$/,'')+'/scan',{method:'POST',headers:{'Content-Type':'application/json','X-MyStrength-Access':config.code},body:JSON.stringify({image:scannedPhoto}),signal:controller.signal})}finally{clearTimeout(timeout)}
-      const body=await response.json().catch(()=>({}));
-      if(photoData!==scannedPhoto)return;
-      if(!response.ok)throw Error(body.error||`AI service returned ${response.status}`);
-      if(!body||!(body.machine===null||typeof body.machine==='string')||(body.machine_name!=null&&typeof body.machine_name!=='string')||!Array.isArray(body.alternatives))throw Error('Unexpected AI response');
+    busy=true;
+    el('#ai-scan').disabled=true;
+    status('Asking your AI to identify the machine…');
+    try {
+      const body=await requestIdentification(scannedPhoto);
+      if(photoData!==scannedPhoto||!el('#ai-suggestions'))return;
       suggested=body;
       if(body.machine_name&&!machineList.some(machine=>machine.id===body.machine))choice=null;
-      showResult(body);status(body.machine||body.machine_name?'AI suggestion ready. Please verify it before use.':'No reliable machine match.');
-    }catch(err){if(photoData===scannedPhoto)status(err.name==='AbortError'?'The scan timed out. Try again.':(err.message==='Failed to fetch'?'Could not connect to Cloudflare. Check the Worker URL and its CORS setting.':err.message))}
-    finally{busy=false;const btn=el('#ai-scan');if(btn)btn.disabled=!photoData}
+      showResult(body);
+      status(body.machine||body.machine_name?'AI suggestion ready. Please verify it before use.':'No reliable machine match.');
+    } catch (error) {
+      if(photoData===scannedPhoto)status(error.message);
+    } finally {
+      busy=false;
+      const button=el('#ai-scan');
+      if(button)button.disabled=!photoData;
+    }
   }
   async function mounted(){
     try{machineList=await cataloguePromise}catch{status('Machine guide could not load.');return}
@@ -175,5 +236,5 @@
     if(choice)renderGuide(choice);
     if(photoData){el('#ai-preview').src=photoData;el('#ai-preview').hidden=false;el('#ai-scan').disabled=false;el('#ai-photo-caption').textContent='Photo ready.'}
   }
-  window.MyStrengthAI={page,mounted,illustrationFor};
+  window.MyStrengthAI={page,mounted,illustrationFor,identifyFile};
 })();
