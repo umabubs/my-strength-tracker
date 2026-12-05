@@ -1,16 +1,14 @@
 'use strict';
 
 const CACHE_PREFIX='umabubs-strength-tracker-assets-';
-const CORE_CACHE=CACHE_PREFIX+'v340';
+const CORE_CACHE=CACHE_PREFIX+'v341';
 const LIBRARY_CACHE=CACHE_PREFIX+'library-v340';
 const CORE=[
   "./",
   "./index.html",
-  "./app.js?v=3.4.0",
   "./motion-guides.js?v=3.4.0",
   "./data.js?v=3.4.0",
   "./style.css?v=3.4.0",
-  "./ai.js?v=3.4.0",
   "./ai.css?v=3.4.0",
   "./machines.json",
   "./manifest.webmanifest",
@@ -76,7 +74,6 @@ const CORE=[
   "./images/ub7.webp",
   "./images/ub8.webp",
   "./catalogue-data.js?v=3.4.0",
-  "./upgrade.js?v=3.4.0",
   "./manifest.webmanifest?v=3.4.0",
   "./icon-192.png?v=3.4.0",
   "./icon-512.png?v=3.4.0",

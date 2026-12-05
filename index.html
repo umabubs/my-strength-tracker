@@ -1,1 +1,1815 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#111827"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="My Strength"><meta name="description" content="Personalised training, illustrated exercise guides and strength tracking"><link rel="manifest" href="manifest.webmanifest?v=3.4.0"><link rel="apple-touch-icon" href="icon-192.png?v=3.4.0"><link rel="icon" href="icon-192.png?v=3.4.0"><link rel="stylesheet" href="style.css?v=3.4.0"><link rel="stylesheet" href="ai.css?v=3.4.0"><title>My Strength · v3.4.0</title></head><body><div id="app"><div class="loading">Loading My Strength…</div></div><script src="data.js?v=3.4.0"></script><script src="motion-guides.js?v=3.4.0"></script><script src="ai.js?v=3.4.0"></script><script src="catalogue-data.js?v=3.4.0"></script><script src="upgrade.js?v=3.4.0"></script><script src="app.js?v=3.4.0"></script></body></html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#111827"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="My Strength"><meta name="description" content="Personalised training, illustrated exercise guides and strength tracking"><link rel="manifest" href="manifest.webmanifest?v=3.4.0"><link rel="apple-touch-icon" href="icon-192.png?v=3.4.0"><link rel="icon" href="icon-192.png?v=3.4.0"><link rel="stylesheet" href="style.css?v=3.4.0"><link rel="stylesheet" href="ai.css?v=3.4.0"><title>My Strength · v3.4.1</title>
+<style>
+.home-greeting {align-items:center;gap:16px;margin:6px 0 22px}
+.home-greeting h1 {margin:0 0 4px}
+.home-greeting p {margin:0;color:var(--muted)}
+.ready-days {list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:0;margin:16px 0}
+.ready-days li {display:grid;gap:5px;padding:10px;border-radius:10px;background:var(--muted-bg);color:var(--text)}
+.ready-days small,.home-begin small {display:block;font-size:.84rem}
+.home-begin {display:grid;gap:2px;justify-items:start;text-align:left}
+.home-trained-today {position:static;margin:10px 0;color:inherit}
+.train-safety {max-width:min(440px,calc(100% - 32px));color:var(--text);background:var(--paper);padding:20px}
+.train-safety::backdrop {background:rgba(12,22,33,.62)}
+.train-safety li+li {margin-top:8px}
+.guide-plan {margin:12px 0}
+.guide-plan summary,.ai-machine-fold summary {cursor:pointer;font-weight:650;padding:4px 0}
+.guide-plan .exercise-list,.ai-machine-fold .ai-machine-choice {margin-top:12px}
+.home-exercise {padding:16px}
+.home-exercise-art {display:grid;gap:4px;width:100%;border:0;border-radius:12px;padding:0 0 6px;text-align:center;background:var(--muted-bg);color:var(--text);cursor:zoom-in}
+.home-exercise-art img {display:block;width:100%;height:auto;max-height:390px;border-radius:12px;background:#fff}
+.home-exercise-art span {font-size:.8rem}
+.home-exercise ol {padding-left:24px}
+.home-exercise li+li {margin-top:5px}
+.home-exercise-complete {background:var(--accent-soft);border:1px solid var(--accent)}
+.home-exercise-complete .flex-between {gap:10px}
+.home-exercise-complete h3,.home-exercise-complete p {margin:0 0 6px}
+.home-exercise-complete details {margin-top:8px}
+.held-result {display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px;padding:4px 0 8px}
+.held-result small {flex-basis:100%;color:var(--muted)}
+.final-push-badge {background:#d9f2e3;color:#165a37;border-radius:14px;padding:2px 7px;font-size:.8rem}
+.hold-controls {display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px}
+.hold-clock {white-space:nowrap}
+@media (max-width:480px) {.hold-controls {flex-basis:100%}.home-greeting {align-items:flex-start}}
+</style></head><body><div id="app"><div class="loading">Loading My Strength…</div></div><script src="data.js?v=3.4.0"></script><script src="motion-guides.js?v=3.4.0"></script>
+<script>
+'use strict';
+/* Machine-guide beta. Works without an API by manual selection. */
+(() => {
+  const cataloguePromise = fetch('./machines.json').then(r => { if (!r.ok) throw Error('Machine catalogue unavailable'); return r.json(); });
+  const settingsKey='my-strength-ai-beta-settings';
+  const backExtensionArt='./images/back-extension-45.webp';
+  const backExtensionNames=new Set([
+    'hyperextension', 'hyperextensions', 'hyperextension bench',
+    'back extension', 'back extensions', 'back extension bench', '45 back extension',
+    '45 degree back extension', '45 degree back extension bench',
+    '45 degree hyperextension bench', '45 hyperextension bench',
+    'roman chair back extension', 'hyperextension bench back extension bench',
+  ]);
+  const workoutArt=new Map([
+    ['treadmill','./images/ua8.webp'],
+    ['treadmill run','./images/ua8.webp'],
+    ['upright exercise bike','./images/ub8.webp'],
+    ['seated calf raise','./images/lb5.webp'],
+    ['seated calf raise machine','./images/lb5.webp'],
+    ['kneeling cable crunch','./images/ua7.webp'],
+  ]);
+  let photoData=null, fileName='', suggested=null, machineList=[], busy=false, choice=null;
+  function settings(){try{return JSON.parse(localStorage.getItem(settingsKey))||{}}catch{return {}}}
+  function clean(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+  function el(sel){return document.querySelector(sel)}
+  function illustrationFor(name){
+    const label=name.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+    return window.MyStrengthCatalogueArt?.(name)||(backExtensionNames.has(label)?backExtensionArt:workoutArt.get(label)||null);
+  }
+  function page(){return `<section class="ai-page">
+   <span class="kicker">MY STRENGTH · EXPERIMENTAL</span><h1>AI Machine Guide</h1>
+   <p class="subtitle">Scan a gym machine, confirm the suggested match, learn how to use it and add the exercise to your actual workout.</p>
+   <p><button type="button" class="ai-btn" data-page="guide">Search all exercises</button></p>
+   <div class="ai-alert"><b>Beta:</b> Confirm the suggested machine name before adding it to your workout. Reviewed guides are available for the machines in the catalogue below.</div>
+   <div class="ai-columns" style="margin-top:15px">
+    <section class="ai-card"><h2>1. Scan a machine</h2>
+     <div class="ai-controls"><label class="ai-btn ai-btn-primary" for="ai-camera">Take photo</label><input class="ai-file" id="ai-camera" type="file" accept="image/*" capture="environment"><label class="ai-btn" for="ai-upload">Choose photo</label><input class="ai-file" id="ai-upload" type="file" accept="image/*"></div>
+     <img id="ai-preview" class="ai-photo" alt="Photo you chose" hidden>
+     <p class="ai-muted" id="ai-photo-caption">Frame the complete machine, including any printed label. Avoid including other gym members.</p>
+     <button class="ai-btn ai-btn-primary" id="ai-scan" type="button" disabled>Identify machine with AI</button>
+     <p id="ai-status" class="ai-muted" role="status">Select a photo to begin, or choose a machine below without AI.</p>
+     <div id="ai-suggestions"></div>
+     </section>
+    <section class="ai-card"><h2>2. Learn & add to workout</h2><div id="ai-guide"><p class="ai-muted">Scan a machine to add it to your workout, or choose a reviewed guide below.</p></div></section>
+   </div>
+   <details class="ai-card ai-machine-fold"><summary>Machines in your plan</summary>
+     <div id="ai-catalogue" class="ai-machine-choice"></div></details>
+   <details class="ai-card ai-machine-fold"><summary>Other common machines</summary>
+     <div id="ai-other-catalogue" class="ai-machine-choice"></div></details>
+   <details class="ai-card"><summary><b>Connect to Cloudflare AI</b></summary>
+    <p class="ai-muted">Enter your Cloudflare Worker URL and your private scan access code. The Anthropic API key is stored in Cloudflare.</p>
+    <label for="ai-endpoint">Worker URL</label><input id="ai-endpoint" class="ai-field" type="url" placeholder="https://my-strength-ai.your-subdomain.workers.dev" autocomplete="url">
+    <label for="ai-code">Private beta access code (not your API key)</label><input id="ai-code" class="ai-field" type="password" placeholder="Access code you configured in Cloudflare" autocomplete="off">
+    <button class="ai-btn ai-btn-primary" id="ai-save-settings" type="button">Save connection on this device</button>
+    <p class="ai-muted">The access code is stored on this device, so use a separate, replaceable beta code. Public launch requires user authentication, rate limiting and abuse controls.</p>
+   </details>
+  </section>`}
+  function status(message){const n=el('#ai-status'); if(n)n.textContent=message}
+  function renderGuide(machine){choice=machine;const n=el('#ai-guide');if(!n)return;
+    n.replaceChildren(); const title=document.createElement('h3');title.textContent=machine.name;n.append(title);
+    const muscles=document.createElement('div');machine.muscles.forEach(m=>{const p=document.createElement('span');p.className='ai-pill';p.textContent=m;muscles.append(p)});n.append(muscles);
+    const h=document.createElement('h3');h.textContent='Setup and technique';n.append(h);
+    const ol=document.createElement('ol');machine.steps.forEach(x=>{let li=document.createElement('li');li.textContent=x;ol.append(li)});n.append(ol);
+    const caution=document.createElement('p');caution.className='ai-alert';caution.textContent='Check the placard and safety catches on your actual machine. Manufacturer settings vary. These steps are general guidance.';n.append(caution);
+    if(machine.animated && customElements.get('exercise-motion')){const animation=document.createElement('exercise-motion');animation.dataset.machine=machine.id;n.append(animation)}else{const image=document.createElement('img');image.className='ai-guide-illustration';image.src='./images/'+machine.image;image.alt=machine.name+' demonstration';n.append(image)}
+    const ref=document.createElement('p');const link=document.createElement('a');link.href=machine.source;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Exercise guide reference';ref.append(link);n.append(ref);
+    const add=document.createElement('button');add.className='ai-btn ai-btn-primary';add.type='button';add.textContent='Add to my workout';add.onclick=()=>{if(typeof window.MyStrengthAddMachine==='function')window.MyStrengthAddMachine(machine.exercise);};n.append(add);
+    n.scrollIntoView({block:'nearest',behavior:'smooth'});
+  }
+  function showResult(result){const target=el('#ai-suggestions');if(!target)return;target.replaceChildren();
+    const id=result.machine;
+    const selected=machineList.find(x=>x.id===id);
+    const name=selected?.name||result.machine_name?.trim();
+    const p=document.createElement('p');p.className='ai-muted';p.textContent=name?`Tentative match: ${name}. Confirm this looks like your equipment.`:'AI could not confidently identify the machine. Try retaking the photo with the full machine and its label visible.';target.append(p);
+    if(name&&!selected)renderNamedExercise(name);
+    if(selected){const btn=document.createElement('button');btn.type='button';btn.className='ai-btn ai-btn-primary';btn.textContent='Confirm '+selected.name;btn.onclick=()=>renderGuide(selected);target.append(btn)}
+    if(result.alternatives?.length){const wrap=document.createElement('div');wrap.className='ai-machine-choice';result.alternatives.forEach(id=>{const m=machineList.find(x=>x.id===id);if(!m)return;const btn=document.createElement('button');btn.className='ai-btn';btn.textContent=m.name;btn.onclick=()=>renderGuide(m);wrap.append(btn)});target.append(wrap)}
+  }
+  function renderNamedExercise(name){
+    const guide=el('#ai-guide');
+    if(!guide)return;
+    guide.innerHTML=`<form id="ai-named-exercise">
+      <label for="ai-exercise-name">Confirm or edit the exercise name</label>
+      <input id="ai-exercise-name" class="ai-field" type="text" maxlength="100" required>
+      <label for="ai-exercise-unit">Log exercise by</label>
+      <select id="ai-exercise-unit" class="ai-field">
+        <option value="kg">Weight and reps</option>
+        <option value="min">Minutes</option>
+      </select>
+      <button type="button" id="ai-exercise-art" class="detail-zoom" hidden>
+        <img class="ai-guide-illustration" alt="">
+        <span>Enlarge illustration</span>
+      </button>
+      <p class="ai-muted">Check the instructions on the equipment. A reviewed guide is unavailable for this machine.</p>
+      <button type="submit" class="ai-btn ai-btn-primary">Add to my workout</button>
+      <p id="ai-exercise-status" class="ai-muted" role="status"></p>
+    </form>`;
+    const field=el('#ai-exercise-name');
+    field.value=name;
+    const unit=el('#ai-exercise-unit');
+    if(/\btreadmill\b|\bexercise bike\b|\bstationary bike\b|\belliptical\b|\bstair climber\b/i.test(name))unit.value='min';
+    const art=el('#ai-exercise-art');
+    const updateArt=()=>{
+      const source=illustrationFor(field.value);
+      art.hidden=!source;
+      if(source){
+        const image=art.querySelector('img');
+        image.src=source;
+        image.alt=source===backExtensionArt?'Anatomical illustration of a 45-degree back extension':'Anatomical illustration for '+field.value.trim();
+      }
+    };
+    updateArt();
+    field.addEventListener('input',updateArt);
+    art.onclick=()=>{
+      const source=illustrationFor(field.value);
+      if(source)window.MyStrengthShowArt?.(field.value.trim(),source);
+    };
+    el('#ai-named-exercise').onsubmit=event=>{
+      event.preventDefault();
+      const label=field.value.trim();
+      if(!label){
+        el('#ai-exercise-status').textContent='Enter an exercise name.';
+        field.focus();
+        return;
+      }
+      if(!window.MyStrengthAddNamedMachine?.(label,unit.value)){
+        el('#ai-exercise-status').textContent='The exercise could not be added. Check its name and try again.';
+      }
+    };
+  }
+  async function preparePhoto(file){
+    if(!file.type.startsWith('image/'))throw Error('Please choose an image file.');
+    if(file.size>20*1024*1024)throw Error('Please choose an image smaller than 20 MB.');
+    const bitmap=await createImageBitmap(file);
+    try {
+      const scale=Math.min(1,1280/Math.max(bitmap.width,bitmap.height));
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+      canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+      canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+      return canvas.toDataURL('image/jpeg',.78);
+    } finally {bitmap.close();}
+  }
+
+  async function requestIdentification(photo, purpose){
+    const config=settings();
+    if(!config.endpoint||!config.code)throw Error('Connect your Cloudflare Worker in AI Scan first. You can also enter equipment by name.');
+    let url;
+    try {
+      url=new URL(config.endpoint);
+      if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw Error();
+    } catch {throw Error('Enter a valid HTTPS Worker URL in AI Scan.');}
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),25000);
+    try {
+      const response=await fetch(url.href.replace(/\/$/,'')+'/scan',{
+        method:'POST',
+        headers:{'Content-Type':'application/json','X-MyStrength-Access':config.code},
+        body:JSON.stringify({image:photo,...(purpose?{purpose}:{})}),
+        signal:controller.signal
+      });
+      const body=await response.json().catch(()=>({}));
+      if(!response.ok)throw Error(body.error||'AI service returned '+response.status);
+      if(!body||!(body.machine===null||typeof body.machine==='string')||
+        (body.machine_name!=null&&typeof body.machine_name!=='string')||!Array.isArray(body.alternatives))
+        throw Error('Unexpected AI response.');
+      return body;
+    } catch (error) {
+      if(error.name==='AbortError')throw Error('The scan timed out. Try again.');
+      if(error.message==='Failed to fetch')throw Error('Could not connect to Cloudflare. Check the Worker URL and its CORS setting.');
+      throw error;
+    } finally {clearTimeout(timeout);}
+  }
+
+  async function identifyFile(file){
+    const photo=await preparePhoto(file);
+    const [result,machines]=await Promise.all([requestIdentification(photo,'home-equipment'),cataloguePromise.catch(()=>[])]);
+    return result.machine_name||machines.find(machine=>machine.id===result.machine)?.name||null;
+  }
+
+  async function changeFile(file){
+    if(!file)return;
+    photoData=null;
+    const button=el('#ai-scan');
+    button.disabled=true;
+    status('Preparing the photo…');
+    suggested=null;
+    el('#ai-suggestions').replaceChildren();
+    if(el('#ai-named-exercise'))el('#ai-guide').textContent='Scan the photo to add this machine to your workout.';
+    try {
+      const prepared=await preparePhoto(file);
+      if(!button.isConnected)return;
+      photoData=prepared;
+      fileName=file.name;
+      const preview=el('#ai-preview');
+      preview.src=photoData;
+      preview.hidden=false;
+      el('#ai-photo-caption').textContent='Image ready. When you tap Identify, your Cloudflare Worker sends the photo to Claude to identify the machine.';
+      button.disabled=false;
+      status('Photo ready. Tap Identify machine with AI.');
+    } catch (error) {status(error.message||'Could not read this photo. Try JPEG or PNG.');}
+  }
+
+  async function scan(){
+    if(!photoData||busy)return;
+    const scannedPhoto=photoData;
+    suggested=null;
+    el('#ai-suggestions').replaceChildren();
+    if(el('#ai-named-exercise'))el('#ai-guide').textContent='Waiting for a machine suggestion…';
+    busy=true;
+    el('#ai-scan').disabled=true;
+    status('Asking your AI to identify the machine…');
+    try {
+      const body=await requestIdentification(scannedPhoto);
+      if(photoData!==scannedPhoto||!el('#ai-suggestions'))return;
+      suggested=body;
+      if(body.machine_name&&!machineList.some(machine=>machine.id===body.machine))choice=null;
+      showResult(body);
+      status(body.machine||body.machine_name?'AI suggestion ready. Please verify it before use.':'No reliable machine match.');
+    } catch (error) {
+      if(photoData===scannedPhoto)status(error.message);
+    } finally {
+      busy=false;
+      const button=el('#ai-scan');
+      if(button)button.disabled=!photoData;
+    }
+  }
+  async function mounted(){
+    try{machineList=await cataloguePromise}catch{status('Machine guide could not load.');return}
+    if(!el('#ai-catalogue'))return;
+    const inPlan=new Set(rotationList().flatMap(workout=>workout.exercises.map(exercise=>exercise.id)));
+    for(const machine of machineList){
+      const linked=byId(machine.exercise);
+      const source=linked&&catalogueMatch(linked);
+      const target=el(inPlan.has(machine.exercise)||(source&&inPlan.has(source.id))?'#ai-catalogue':'#ai-other-catalogue');
+      const button=document.createElement('button');
+      button.type='button';button.className='ai-btn';button.textContent=machine.name;
+      button.onclick=()=>renderGuide(machine);
+      target.append(button);
+    }
+    for(const selector of ['#ai-catalogue','#ai-other-catalogue']){
+      const group=el(selector);
+      if(!group.children.length)group.textContent='No reviewed machines in this group.';
+    }
+    const s=settings();el('#ai-endpoint').value=s.endpoint||'';el('#ai-code').value=s.code||'';
+    for(const id of ['#ai-camera','#ai-upload'])el(id).onchange=e=>{const file=e.target.files?.[0];e.target.value='';if(file)changeFile(file)};
+    el('#ai-scan').onclick=scan;
+    el('#ai-save-settings').onclick=()=>{let endpoint=el('#ai-endpoint').value.trim().replace(/\/$/,'');let code=el('#ai-code').value.trim();
+      if(endpoint){try{const url=new URL(endpoint);if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw Error()}catch{status('Enter a valid HTTPS URL without credentials or query parameters.');return}}
+      localStorage.setItem(settingsKey,JSON.stringify({endpoint,code}));status('Cloudflare connection settings saved on this device.');};
+    if(suggested)showResult(suggested);
+    if(choice)renderGuide(choice);
+    if(photoData){el('#ai-preview').src=photoData;el('#ai-preview').hidden=false;el('#ai-scan').disabled=false;el('#ai-photo-caption').textContent='Photo ready.'}
+  }
+  window.MyStrengthAI={page,mounted,illustrationFor,identifyFile};
+})();
+</script>
+<script src="catalogue-data.js?v=3.4.0"></script>
+<script>
+'use strict';
+
+const libraryAliases = {
+  'EZ-Bar_Skullcrusher': ['skull crusher', 'skull crushers', 'ez bar skull crusher'],
+  Barbell_Deadlift: ['regular deadlift', 'conventional deadlift', 'dead lift'],
+  Pullups: ['pull up', 'pull ups'],
+  Pushups: ['push up', 'push ups'],
+  Running_Treadmill: ['treadmill run'],
+  Bicycling_Stationary: ['exercise bike', 'indoor cycling'],
+  Hyperextensions_Back_Extensions: ['hyperextension bench', 'back extension bench', 'roman chair'],
+};
+const catalogueLinks = {
+  'skull-crusher':'EZ-Bar_Skullcrusher', 'conventional-deadlift':'Barbell_Deadlift',
+  squat:'Barbell_Squat', rdl:'Romanian_Deadlift', legpress:'Leg_Press', legcurl:'Lying_Leg_Curls',
+  calfstand:'Standing_Calf_Raises', bench:'Barbell_Bench_Press_-_Medium_Grip', rowc:'Seated_Cable_Rows',
+  ohp:'Dumbbell_Shoulder_Press', pulldown:'Wide-Grip_Lat_Pulldown', lateral:'Side_Lateral_Raise',
+  pushdown:'Triceps_Pushdown_-_Rope_Attachment', faceub:'Face_Pull', faceua:'Face_Pull',
+  thrust:'Barbell_Hip_Thrust', pullups:'Pullups', incline:'Incline_Dumbbell_Press',
+  onearm:'One-Arm_Dumbbell_Row', abroller:'Ab_Roller', homepushups:'Pushups', pushups:'Pushups',
+  homebridge:'Single_Leg_Glute_Bridge', bodysquat:'Bodyweight_Squat', homeplank:'Plank',
+  hamstretch:'Hamstring_Stretch', extension:'Leg_Extensions', calfseat:'Seated_Calf_Raise',
+  run:'Running_Treadmill', cycle:'Bicycling_Stationary', bikeeasy:'Bicycling_Stationary'
+};
+const muscleNames = {abdominals:'Abs', quadriceps:'Quads', 'middle back':'Back', 'lower back':'Lower back', lats:'Lats'};
+const equipmentNames = {'body only':'Bodyweight', dumbbell:'Dumbbells', barbell:'Barbell / free weights',
+  machine:'Machines', cable:'Cables', kettlebells:'Kettlebells', bands:'Resistance bands',
+  'exercise ball':'Stability ball', 'medicine ball':'Medicine ball', 'foam roll':'Foam roller',
+  'e-z curl bar':'EZ bar', other:'Other / mixed'};
+const upperFirst = value => value ? value[0].toUpperCase()+value.slice(1) : '';
+const CATALOGUE = MY_STRENGTH_CATALOGUE.map((source,index)=>{
+  const cardioId={Running_Treadmill:'run',Bicycling_Stationary:'cycle'}[source.id];
+  const unit=source.category==='cardio'?'min':(source.equipment==='body only'||!source.equipment||source.category==='stretching')?'reps':'kg';
+  return {
+    id:'library-'+source.id, sourceId:source.id, name:source.name, aliases:libraryAliases[source.id]||[],
+    muscles:[...new Set([...source.primaryMuscles,...source.secondaryMuscles].map(item=>muscleNames[item]||upperFirst(item)))],
+    primary:source.primaryMuscles, secondary:source.secondaryMuscles, equipment:equipmentNames[source.equipment]||upperFirst(source.equipment)||'Bodyweight',
+    sourceEquipment:source.equipment, category:source.category, level:source.level,
+    instructions:source.instructions, image:'images/library/'+(index+1)+'.webp',
+    unit, cardioId, sets:unit==='min'?1:3, lo:8, hi:12,
+    dose:unit==='min'?'Log minutes':unit==='kg'?'3 × 8–12 reps':'3 × 8–12 reps',
+  };
+});
+const catalogueById=new Map(CATALOGUE.map(exercise=>[exercise.id,exercise]));
+const catalogueByName=new Map(CATALOGUE.map(exercise=>[normalizeExerciseName(exercise.name),exercise]));
+function normalizeExerciseName(text){
+  return String(text||'').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,' ').trim();
+}
+const catalogueByAlias=new Map(CATALOGUE.flatMap(exercise=>exercise.aliases.map(alias=>[normalizeExerciseName(alias),exercise])));
+function catalogueMatch(exercise){
+  const linked=catalogueLinks[exercise.id];
+  return catalogueById.get(exercise.id)||catalogueById.get('library-'+linked)
+    ||catalogueByName.get(normalizeExerciseName(exercise.name))||catalogueByAlias.get(normalizeExerciseName(exercise.name));
+}
+function exerciseArt(exercise){
+  return catalogueMatch(exercise)?.image||(!exercise.onlineSource?exercise.image:null)||scannedIllustration(exercise);
+}
+const PROFILE_GOALS=['Build strength','Build muscle','Improve fitness','Improve mobility','Manage weight'];
+const PROFILE_FOCUS=['Full body','Upper body','Lower body','Core','Mobility'];
+const HOME_EQUIPMENT=['Dumbbells','Barbell','Kettlebell','Resistance bands','Bench','Pull-up bar','Cable machine','Exercise bike','Treadmill'];
+const GREETINGS=['Ready to train today?','Make today a strong day.','Ready for your next workout?','Let’s get moving.'];
+let greeting=GREETINGS[Math.floor(Math.random()*GREETINGS.length)];
+let profileFormState=null;
+let guideBrowse='all';
+let offlineStatus='Preparing the offline library…';
+const profileWeek = ()=>{
+  const monday=new Date();
+  monday.setDate(monday.getDate()-(monday.getDay()+6)%7);
+  return [monday.getFullYear(),monday.getMonth()+1,monday.getDate()].join('-');
+};
+function personalWorkout(id){return /^personal-[1-7]$/.test(id)}
+function profilePrompt(){
+  const profile=model.profile;
+  const existing=Boolean(model.sessions.length||model.draft||model.customWorkouts.length||model.programmeExercises);
+  if(!profile&&model.prefs.profileDismissed)return '<p><button type="button" class="link" data-act="profileOpen">Set up training profile</button></p>';
+  if(profile)return '<div class="flex-between profile-greeting"><p>Hello '+safe(profile.name)+', '+safe(greeting)+'</p><button type="button" class="small-link" data-act="profileOpen">Edit training profile</button></div>';
+  return '<section class="panel stack"><h2>'+ (existing?'Personalise your plan':'Set up your training') +'</h2><p class="muted">Get an editable programme for your goals and equipment.</p><div class="action-row"><button class="btn primary" data-act="profileOpen">Set up training profile</button>'+(!existing&&!model.prefs.profileDismissed?'<button class="btn secondary" data-act="profileLater">Later</button>':'')+'</div></section>';
+}
+function profilePage(){
+  const profile=profileFormState||model.profile||{};
+  const field=(name,label,min,max,step,value)=>'<label>'+label+'<input name="'+name+'" type="number" min="'+min+'" max="'+max+'" step="'+step+'" value="'+safe(value??'')+'" required></label>';
+  const checks=(name,list,selected)=>list.map(item=>'<label class="choice-row"><input type="checkbox" name="'+name+'" value="'+item+'" '+(selected?.includes(item)?'checked':'')+'> '+item+'</label>').join('');
+  return `<button class="back" data-page="home">‹ Home</button><h1>Training profile</h1>
+    <form id="training-profile" class="panel stack">
+      <label>What should we call you?<input name="name" maxlength="60" autocomplete="nickname" value="${safe(profile.name||'')}" required></label>
+      <div class="profile-grid">${field('age','Age',1,120,1,profile.age)}${field('weight','Current weight (kg)',1,650,.1,profile.weight)}${field('targetWeight','Target weight (kg)',1,650,.1,profile.targetWeight)}</div>
+      <fieldset><legend>Training goals</legend>${checks('goals',PROFILE_GOALS,profile.goals)}</fieldset>
+      <fieldset><legend>Areas to improve</legend>${checks('focus',PROFILE_FOCUS,profile.focus)}</fieldset>
+      <div class="profile-grid">
+        <label>Training experience<select name="experience">${[['new','New to exercise'],['some','Some experience'],['regular','Experienced']].map(([id,label])=>`<option value="${id}" ${id===profile.experience?'selected':''}>${label}</option>`).join('')}</select></label>
+        ${field('currentDays','Days you train now per week',0,7,1,profile.currentDays??0)}
+        ${field('days','Days you plan to train per week',1,7,1,profile.days??4)}
+      </div>
+      <label>Where do you train?<select name="place"><option value="gym">Gym</option><option value="home" ${profile.place==='home'?'selected':''}>Home</option></select></label>
+      <fieldset id="home-profile" ${profile.place==='home'?'':'hidden'}><legend>Home training</legend>
+        <label>Equipment names <span class="muted">(separate with commas)</span>
+          <textarea rows="2" name="equipment" list="home-equipment">${safe((profile.equipment||[]).join(', '))}</textarea>
+        </label>
+        <div class="action-row">${HOME_EQUIPMENT.map(item=>`<button class="btn secondary small" type="button" data-act="profileEquipment" data-value="${item}">+ ${item}</button>`).join('')}</div>
+        <label>Scan home equipment<input id="profile-scan" type="file" accept="image/*" capture="environment"></label>
+        <p class="tiny muted">The scan uses your AI Scan connection. Add the suggested equipment only if it matches your photo.</p><div id="profile-scan-result" aria-live="polite"></div>
+        <label>Workout format<select name="format"><option value="regular">Regular workouts</option><option value="timed" ${profile.format==='timed'?'selected':''}>Time-based workouts</option></select></label>
+        <div id="profile-minutes" ${profile.format==='timed'?'':'hidden'}><label>Minutes per session<input name="minutes" type="number" min="5" max="180" step="1" value="${safe(profile.minutes??30)}"></label></div>
+      </fieldset>
+      <button class="btn primary" type="submit">Save training profile</button>
+    </form>`;
+}
+function readProfile(form){
+  const entry=new FormData(form);
+  return {
+    name:String(entry.get('name')).trim(), age:Number(entry.get('age')), weight:Number(entry.get('weight')),
+    targetWeight:Number(entry.get('targetWeight')), experience:entry.get('experience'),
+    currentDays:Number(entry.get('currentDays')), days:Number(entry.get('days')), place:entry.get('place'),
+    goals:entry.getAll('goals'), focus:entry.getAll('focus'), format:entry.get('format'),
+    equipment:[...new Set(String(entry.get('equipment')||'').split(/[,\n]/).map(s=>s.trim()).filter(Boolean))],
+    minutes:Number(entry.get('minutes'))
+  };
+}
+function profileEquipmentMatches(exercise,gear){
+  const names=normalizeExerciseName(gear.join(' '));
+  const equipment=exercise.sourceEquipment;
+  if(exercise.sourceId==='Bicycling_Stationary')return /\b(?:bike|bicycle|cycling|peloton)\b/.test(names);
+  if(exercise.sourceId==='Running_Treadmill')return /\btreadmill\b/.test(names);
+  if(equipment==='body only'||!equipment)return !/pullup|chin up|dip/.test(normalizeExerciseName(exercise.name))||/pull up bar|pullup bar/.test(names);
+  const match={
+    dumbbell:/dumbbell/,barbell:/barbell/,kettlebells:/kettlebell/,bands:/resistance band|exercise band|\bbands?\b/,
+    cable:/cable|functional trainer/,machine:/leg press|leg curl|lat pulldown|rowing machine|chest press/,
+  }[equipment];
+  if(!match?.test(names))return false;
+  if(/bench press|incline|decline/.test(normalizeExerciseName(exercise.name)))return /\bbench\b/.test(names);
+  if(equipment==='machine')return names.includes(normalizeExerciseName(exercise.name));
+  return true;
+}
+const starterGroups=[
+  ['Lower body',['Bodyweight_Squat','Dumbbell_Squat','Goblet_Squat','Barbell_Squat','Bodyweight_Walking_Lunge','Single_Leg_Glute_Bridge','Band_Good_Morning','Romanian_Deadlift','Leg_Press']],
+  ['Upper body',['Pushups','Dumbbell_Floor_Press','Barbell_Bench_Press_-_Medium_Grip','Bent_Over_Two-Dumbbell_Row','Seated_Cable_Rows','Pullups','Band_Pull_Apart','Dumbbell_Shoulder_Press']],
+  ['Core',['Plank','Dead_Bug']],
+  ['Mobility',['Hamstring_Stretch']],
+  ['Cardio',['Running_Treadmill','Bicycling_Stationary']]
+];
+function makePersonalPlan(profile){
+  const timed=profile.place==='home'&&profile.format==='timed';
+  const beginner=profile.experience==='new'||profile.currentDays<2||profile.age<18;
+  const fitness=profile.goals.includes('Improve fitness')||(profile.goals.includes('Manage weight')&&profile.targetWeight<profile.weight);
+  const mobility=profile.goals.includes('Improve mobility')||profile.focus.includes('Mobility');
+  const volume=profile.goals.includes('Build muscle')&&!beginner?3:2;
+  const available=new Map(starterGroups.map(([group,ids])=>[group,ids.map(id=>catalogueById.get('library-'+id))
+    .filter(exercise=>exercise&&(profile.place==='gym'||profileEquipmentMatches(exercise,profile.equipment)))]));
+  const focus=profile.focus.filter(item=>available.has(item));
+  const rotate=(list,offset)=>list.length?list.slice(offset%list.length).concat(list.slice(0,offset%list.length)):[];
+  return Array.from({length:profile.days},(_,day)=>{
+    const groups=day%2?['Upper body','Lower body']:['Lower body','Upper body'];
+    const first=focus.length?focus[day%focus.length]:groups[0];
+    const order=[...new Set([first,...groups,fitness?'Cardio':'Core',mobility?'Mobility':'Core','Mobility'])];
+    const pools=order.map(group=>{
+      const pool=available.get(group)||[];
+      const equipped=profile.place==='home'&&profile.equipment.length&&day%2===0
+        ?pool.filter(e=>e.sourceEquipment&&e.sourceEquipment!=='body only'):[];
+      return [...new Set([...rotate(equipped,day),...rotate(pool,day)])];
+    });
+    const totalBudget=timed?profile.minutes:null;
+    const count=timed?Math.min(6,Math.max(2,Math.floor(totalBudget/3))):(beginner?4:5);
+    const exercises=[];
+    for(let round=0;exercises.length<count&&pools.some(pool=>pool.length>round);round++){
+      for(const pool of pools){
+        if(exercises.length===count)break;
+        if(pool[round])exercises.push(pool[round]);
+      }
+    }
+    const slot=Math.floor((totalBudget||0)/Math.max(1,exercises.length));
+    const adjusted=exercises.map(exercise=>{
+      const sets=exercise.unit==='min'||exercise.category==='stretching'?1:timed?Math.min(volume,Math.max(1,Math.floor(slot/2))):volume;
+      const reps=exercise.sourceId==='Plank'?null:beginner?'6–10':'8–12';
+      const unit=exercise.sourceId==='Plank'?'sec':exercise.unit;
+      const dose=unit==='sec'?`${sets} × 20 sec`:unit==='min'?`${timed?slot:10} min`:exercise.category==='stretching'?'1 easy round':`${sets} × ${reps} reps`;
+      return {...exercise,unit,sets,lo:unit==='min'?(timed?slot:10):unit==='sec'?20:beginner?6:8,hi:unit==='sec'?20:beginner?10:12,
+        dose:timed&&unit!=='min'?`${dose} · ${slot} min including rests`:dose};
+    });
+    return {id:'personal-'+(day+1),name:'Training day '+(day+1),focus:first==='Full body'?'Full body':first+' focus',
+      place:profile.place==='home'?'Home':'Gym',emoji:'✦',color:'#2b887f',minutes:totalBudget,exercises:adjusted};
+  });
+}
+function applyTrainingProfile(event){
+  event.preventDefault();
+  const form=event.currentTarget, profile=readProfile(form);
+  if(!profile.name){form.elements.name.focus();note('Enter the name you’d like us to use.');return;}
+  if(profile.place==='home'&&profile.format==='timed'&&(!Number.isInteger(profile.minutes)||profile.minutes<5||profile.minutes>180)){
+    form.elements.minutes.focus();note('Enter a session duration from 5 to 180 minutes.');return;
+  }
+  const existing=Boolean(model.profile||model.sessions.length||model.draft||model.customWorkouts.length||model.programmeExercises);
+  const revise=!existing||confirm('Update your rolling programme to match these details? Choose Cancel to keep your current programme and save the profile only.');
+  if(revise){
+    if(model.draft&&personalWorkout(model.draft.workout)&&!Array.isArray(model.draft.programmeExercises)){
+      model.draft.programmeExercises=getWorkout(model.draft.workout).exercises;
+    }
+    model.personalPlan=makePersonalPlan(profile);
+    model.prefs.manualNext=null;
+  }
+  model.profile=profile;
+  profileFormState=null;
+  save();
+  tabTo('home');
+  note(revise?'Profile saved and your starter programme is ready.':'Profile saved.');
+}
+function mountTrainingProfile(){
+  const form=$('#training-profile');
+  if(!form)return;
+  form.onsubmit=applyTrainingProfile;
+  form.onchange=event=>{
+    if(['place','format'].includes(event.target.name)){
+      $('#home-profile').hidden=form.elements.place.value!=='home';
+      $('#profile-minutes').hidden=form.elements.format.value!=='timed';
+    }
+  };
+  $('#profile-scan').addEventListener('change',async event=>{
+    const file=event.target.files?.[0], result=$('#profile-scan-result');
+    if(!file)return;
+    event.target.value='';
+    result.textContent='Identifying equipment…';
+    try {
+      const suggestion=await window.MyStrengthAI.identifyFile(file);
+      if(!result.isConnected)return;
+      if(!suggestion){result.textContent='No equipment identified. Enter its name above.';return;}
+      const button=document.createElement('button');
+      button.type='button';button.className='btn secondary small';
+      button.textContent='Add '+suggestion;
+      button.addEventListener('click',()=>{addProfileEquipment(suggestion);result.textContent=suggestion+' added.';});
+      result.replaceChildren(button);
+    }catch(error){
+      if(!result.isConnected)return;
+      result.textContent=error.message;
+      if(error.message.startsWith('Connect your Cloudflare Worker')){
+        const button=document.createElement('button');
+        button.className='btn secondary small';button.type='button';button.textContent='Open AI Scan settings';
+        button.onclick=()=>{profileFormState=readProfile(form);tabTo('ai');};
+        result.append(' ',button);
+      }
+    }
+  });
+}
+function addProfileEquipment(name){
+  const field=$('#training-profile')?.elements.equipment;
+  if(!field)return;
+  const items=field.value.split(/[,\n]/).map(item=>item.trim()).filter(Boolean);
+  field.value=[...new Set([...items,name])].join(', ');
+}
+
+let guideLimit=36;
+const uniqueExercises=items=>[...new Map(items.map(exercise=>[exercise.id,exercise])).values()];
+function guideRow(exercise){
+  const art=exerciseArt(exercise);
+  return `<button class="exercise-row" data-act="detail" data-id="${safe(exercise.id)}">
+    ${art?`<img loading="lazy" class="art-contain" src="${safe(art)}" alt="">`:''}
+    <span class="grow"><b>${safe(exercise.name)}</b><small>${safe(exercise.muscles.join(' · '))}</small></span>${icon('arrow')}
+  </button>`;
+}
+function offlineGuideResults(){
+  const input=ui.guideSearch.trim();
+  const browse=guideBrowse==='muscle'||guideBrowse==='equipment';
+  const property=guideBrowse==='muscle'?'muscles':'equipment';
+  const categories=browse?[...new Set(CATALOGUE.flatMap(exercise=>exercise[property]))].sort():[];
+  let scope=[...CATALOGUE,...SEARCH_EXERCISES.filter(exercise=>!catalogueMatch(exercise))];
+  if(!input){
+    if(browse)scope=CATALOGUE.filter(exercise=>ui.groupSelection==='all'||[exercise[property]].flat().includes(ui.groupSelection));
+    if(guideBrowse==='all')return '';
+    if(guideBrowse==='recent')scope=(model.guideRecent||[]).map(byId).filter(Boolean);
+  }
+  const {matches,correction}=exerciseSearch(scope,input);
+  return `${!input&&browse?`<label>Filter by ${guideBrowse}<select id="guide-group"><option value="all">All</option>
+    ${categories.map(label=>`<option value="${safe(label)}" ${label===ui.groupSelection?'selected':''}>${safe(label)}</option>`).join('')}</select></label>`:''}
+    ${correction?`<p class="tiny muted" role="status">Did you mean ${safe(matches[0].name)}?</p>`:''}
+    ${input?`<p class="tiny muted" role="status">${matches.length} matching exercises. Search includes all ${CATALOGUE.length} exercises.</p>`:''}
+    ${matches.length?`<div class="exercise-list">${matches.slice(0,guideLimit).map(guideRow).join('')}</div>`:
+      `<p class="empty">${!input&&guideBrowse==='recent'?'Exercises you view will appear here.':'No exercises match.'}</p>`}
+    ${matches.length>guideLimit?`<button type="button" class="btn secondary" data-act="moreExercises">Show more (${matches.length-guideLimit} remaining)</button>`:''}`;
+}
+function offlineGuide(){
+  const choices=[['recent','Recently viewed'],['muscle','Muscle groups'],['equipment','Equipment']];
+  const plan=uniqueExercises(rotationList().flatMap(workout=>visibleWorkoutExercises(workout)));
+  return `<h1>Exercise guide</h1>
+    <label class="field-label" for="guide-search">Search all exercises</label>
+    <div class="search-wrap"><input type="search" autocapitalize="off" autocomplete="off" class="search" id="guide-search"
+        placeholder="Try deadlift, skull crusher or quads" value="${safe(ui.guideSearch)}">
+      <button type="button" class="btn secondary small" data-act="guideClear">Clear</button></div>
+    <p class="tiny muted" id="offline-library-status" role="status">${safe(offlineStatus)}</p>
+    <details class="panel guide-plan" id="guide-plan" ${model.prefs.guidePlanOpen?'open':''} ${ui.guideSearch.trim()?'hidden':''}>
+      <summary>In your plan</summary>
+      <div class="exercise-list">${plan.map(guideRow).join('')}</div>
+    </details>
+    <div class="filter-row" role="group" aria-label="Browse exercises">${choices.map(([id,label])=>
+      `<button class="filter ${guideBrowse===id?'selected':''}" data-act="browseGuide" data-value="${id}" aria-pressed="${guideBrowse===id}">${label}</button>`).join('')}</div>
+    <div id="guide-results">${offlineGuideResults()}</div>`;
+}
+document.addEventListener('click',event=>{
+  const summary=event.target.closest('#guide-plan > summary');
+  if(!summary)return;
+  model.prefs.guidePlanOpen=!summary.parentElement.open;
+  save();
+});
+function openExerciseGuide(id){
+  const exercise=byId(id);
+  if(!exercise)return;
+  if(ui.page!=='detail')ui.from=ui.page;
+  ui.guideId=id;
+  model.guideRecent=[id,...(model.guideRecent||[]).filter(previous=>previous!==id)].slice(0,12);
+  save();
+  tabTo('detail');
+}
+function fullExerciseGuide(){
+  const exercise=byId(ui.guideId);
+  if(!exercise)return offlineGuide();
+  const source=catalogueMatch(exercise);
+  const art=exerciseArt(exercise);
+  const instructions=source?.instructions||exercise.instructions||[];
+  const formatTip=exercise.unit==='min'?'Start at an easy pace and build gradually.':
+    source?.category==='stretching'?'Ease into a comfortable stretch and breathe steadily.':
+    'Use a comfortable range of motion and keep the movement controlled.';
+  return `<button class="back" data-act="detailBack">← Back</button>
+    <h1>${safe(exercise.name)}</h1><section class="panel stack">
+    ${art?`<button type="button" class="detail-zoom" data-act="showArt" data-id="${safe(exercise.id)}">
+      <img class="detail-art" src="${safe(art)}" alt="Anatomical illustration of ${safe(exercise.name)}"><span>Tap to enlarge illustration ⤢</span>
+      </button>`:''}
+    ${exercise.muscles.length?`<h2>Muscles worked</h2><div class="tag-row">${exercise.muscles.map(muscle=>`<span class="muscle-tag">${safe(muscle)}</span>`).join('')}</div>`:''}
+    ${instructions.length?`<h2>Step-by-step instructions</h2><ol class="guide-steps">${instructions.map(step=>`<li>${safe(step)}</li>`).join('')}</ol>`:''}
+    <h2>Tips</h2><p>${safe(exercise.note|| (source?formatTip:'Check the instructions supplied with the equipment.'))}</p>
+    <button type="button" class="btn primary" data-act="addFromGuide" data-id="${safe(exercise.id)}">Add to my workout</button></section>`;
+}
+function applyGuideAction(action,element){
+  const id=element.dataset.id;
+  if(action==='profileOpen'){profileFormState=null;tabTo('profile');return true;}
+  if(action==='profileResume'){tabTo('profile');return true;}
+  if(action==='profileLater'){model.prefs.profileDismissed=true;save();render();return true;}
+  if(action==='profileEquipment'){addProfileEquipment(element.dataset.value);return true;}
+  if(action==='browseGuide'){guideBrowse=element.dataset.value;guideLimit=36;ui.guideSearch='';ui.groupSelection='all';renderKeepingPosition('#guide-search');return true;}
+  if(action==='moreExercises'){guideLimit+=36;renderKeepingPosition('[data-act="moreExercises"]');return true;}
+  if(action==='guideClear'){guideLimit=36;ui.guideSearch='';renderKeepingPosition('#guide-search');return true;}
+  if(action==='detail'){openExerciseGuide(id);return true;}
+  if(action==='detailBack'){tabTo(['workout','active','guide','custom','session-exercises'].includes(ui.from)?ui.from:'guide');return true;}
+  if(action==='addFromGuide'){
+    const exercise=byId(id);
+    if(!exercise)return true;
+    if(ui.from==='custom')addOnlineExercise(exercise);
+    else if(ui.from==='session-exercises')chooseSessionExercise(exercise);
+    else addExerciseToDraft(exercise);
+    return true;
+  }
+  return false;
+}
+function treadmillFields(id,index,set){
+  const units=set.speedUnit==='mph'?'mph':'km/h';
+  return `<div class="treadmill-fields">
+    <label>Speed<input type="number" data-treadmill="speed" data-id="${safe(id)}" data-i="${index}" value="${safe(set.speed??'')}" min="0" step="0.1" inputmode="decimal"></label>
+    <label>Unit<select data-treadmill="speedUnit" data-id="${safe(id)}" data-i="${index}"><option value="km/h">km/h</option><option value="mph" ${units==='mph'?'selected':''}>mph</option></select></label>
+    <label>Incline (0–9)<input type="number" data-treadmill="incline" data-id="${safe(id)}" data-i="${index}" value="${safe(set.incline??'')}" min="0" max="9" step="0.1" inputmode="decimal"></label>
+  </div>`;
+}
+function saveTreadmillField(field){
+  const {treadmill,id,i}=field.dataset;
+  const set=model.draft?.entries?.[id]?.[Number(i)];
+  if(!set||cardioMachineFor(model.draft,byId(id))?.id!=='run')return;
+  if(!field.validity.valid){field.reportValidity();return;}
+  if(treadmill==='speedUnit'&&!['km/h','mph'].includes(field.value))return;
+  set[treadmill]=field.value;
+  save();
+}
+function treadmillSummary(set){
+  const items=[];
+  if(set.speed!==undefined&&set.speed!=='')items.push(safe(set.speed)+' '+(set.speedUnit==='mph'?'mph':'km/h'));
+  if(set.incline!==undefined&&set.incline!=='')items.push('incline '+safe(set.incline));
+  return items.length?' · '+items.join(' · '):'';
+}
+function observeOfflineLibrary(){
+  if(!('serviceWorker' in navigator)||!window.isSecureContext){
+    offlineStatus='Offline download is unavailable on this connection.';
+    return;
+  }
+  navigator.serviceWorker.addEventListener('message',event=>{
+    if(event.data?.type!=='strength-offline-library')return;
+    const {ready,total,failed}=event.data;
+    offlineStatus=ready===total?'All '+total+' exercise illustrations are available offline.':
+      failed?'Offline download paused. It will resume when you reopen the app online.':
+      'Downloading exercise illustrations for offline use ('+ready+' of '+total+')…';
+    const status=$('#offline-library-status');
+    if(status)status.textContent=offlineStatus;
+  });
+  const start=()=>navigator.serviceWorker.ready.then(registration=>registration.active?.postMessage({type:'strength-cache-library'}));
+  navigator.serviceWorker.register('./sw.js').then(start).catch(()=>{
+    offlineStatus='Offline download could not start. Reopen the app to retry.';
+    const status=$('#offline-library-status');if(status)status.textContent=offlineStatus;
+  });
+  window.addEventListener('online',start);
+}
+
+window.MyStrengthCatalogueArt=name=>catalogueMatch({name})?.image;
+</script>
+
+<script>
+'use strict';
+const KEY='my-strength-v2',LEGACY='my-strength-v1',LEGACY_DRAFT='my-strength-draft-v1',THEME_KEY='my-strength-theme-v1';
+const VERSION='3.4.1';
+const selectedOnlineExercises=new Map();
+const $=s=>document.querySelector(s), safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const getJSON=(k,def)=>{try{return JSON.parse(localStorage.getItem(k))??def}catch{return def}};
+const byId=id=>(model?.draft?.programmeExercises||[]).find(exercise=>exercise.id===id)
+  || model?.draft?.retiredExercises?.find(exercise=>exercise.id===id)
+  || [...PROGRAMME,...OLD_PROGRAMME,...(model?.customWorkouts||[])].flatMap(w=>w.exercises).find(e=>e.id===id)
+  || Object.values(model?.programmeExercises||{}).flat().find(exercise=>exercise?.id===id)
+  || Object.values(model?.weeklyProgramme?.workouts||{}).flat().find(exercise=>exercise?.id===id)
+  || selectedOnlineExercises.get(id)
+  || catalogueById.get(id)
+  || SEARCH_EXERCISES.find(exercise=>exercise.id===id)
+  || scannedExerciseLibrary().find(exercise=>exercise.id===id);
+const HOME_STAGES=['Mobility','Circuit','Isometrics','Cool-down','Optional'];
+const CARDIO_MACHINES={
+  run:{id:'run',name:'Treadmill run',image:'images/ua8.webp'},
+  cycle:{id:'cycle',name:'Exercise bike',image:'images/ub8.webp'},
+};
+function defaultWorkoutOrder(workout){
+  const firstExercise=workout.id==='A'?'bikeeasy':workout.id==='C'?'pullups':null;
+  if(!firstExercise)return workout;
+  const position=workout.exercises.findIndex(exercise=>exercise.id===firstExercise);
+  if(position<=0)return workout;
+  const exercises=workout.exercises.slice();
+  exercises.unshift(...exercises.splice(position,1));
+  return {...workout,exercises};
+}
+function programmeWorkout(workout){
+  const weekly=model.weeklyProgramme;
+  if(weekly?.week===profileWeek()&&Array.isArray(weekly.workouts?.[workout.id]))return {...workout,exercises:weekly.workouts[workout.id]};
+  const exercises=model?.programmeExercises?.[workout.id];
+  if(!Array.isArray(exercises))return defaultWorkoutOrder(workout);
+  const edited={...workout,exercises};
+  return workout.id==='A'&&!model.gymACardioOrderSet?defaultWorkoutOrder(edited):edited;
+}
+function getWorkout(id){
+  const builtIn=PROGRAMME.find(workout=>workout.id===id);
+  return builtIn?programmeWorkout(builtIn):OLD_PROGRAMME.find(w=>w.id===id)
+    ||(model.personalPlan||[]).find(w=>w.id===id)||(model?.customWorkouts||[]).find(w=>w.id===id)||{id,name:'Previous workout',focus:'Archived programme',exercises:[]};
+}
+function workoutForDraft(draft){
+  const workout=getWorkout(draft.workout);
+  return Array.isArray(draft.programmeExercises)?{...workout,exercises:draft.programmeExercises}:workout;
+}
+const initial=()=>({schema:2,sessions:[],draft:null,prefs:{theme:localStorage.getItem(THEME_KEY)||'system',restDays:1,restSeconds:90,manualNext:null,rotationAddons:[],includeOptional:false,color:'ocean',sound:true,volume:'normal',prepSeconds:5},assessments:[],customWorkouts:[],migrated:false});
+let entryModal=null,audioCtx=null,timerLast={hold:null,rest:null};
+let db=null,model=initial(),ui={page:'home',openWorkout:'A',guideSearch:'',builderSearch:'',groupSelection:'all',guideId:null,from:'guide',historyId:null,progressId:null,progressMetric:null,progressOverview:null,statPeriod:28,guideMuscle:'all',guideType:'all',monthOffset:0,customSelected:[],customName:'My custom workout',customReplace:'extra',customTarget:'A',editingCustom:null,editingProgramme:null,sessionSearch:'',sessionReplacement:null,lightbox:null},rest={end:0,remaining:0,running:false,label:''},hold={end:0,remaining:0,running:false,id:null,index:0,started:0,prep:0,total:0},saveTimer=0;
+function dateOf(v){let d=new Date(v);return Number.isNaN(d.getTime())?new Date():d}
+function dateShort(d){return dateOf(d).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}
+function dateLong(d){return dateOf(d).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})}
+function daysBetween(a,b){let d=x=>{let t=dateOf(x);return Date.UTC(t.getFullYear(),t.getMonth(),t.getDate())};return Math.round((d(b)-d(a))/86400000)}
+function plusCalendarDays(v,n){let d=dateOf(v);d.setHours(12,0,0,0);d.setDate(d.getDate()+n);return d}
+function now(){return Date.now()}
+function sessionsSorted(){return [...model.sessions].sort((a,b)=>Number(b.date)-Number(a.date))}
+function rotationBase(){
+  return model.personalPlan?.length?model.personalPlan:PROGRAMME.map(programmeWorkout);
+}
+function rotationList(){
+  const addons=(model.prefs.rotationAddons||[]).filter(addon=>cleanCustom(addon.id));
+  return rotationBase().flatMap(workout=>[workout,...addons.filter(addon=>addon.after===workout.id).map(addon=>getWorkout(addon.id))]);
+}
+function newSessions(){const ids=new Set(rotationList().map(w=>w.id));return sessionsSorted().filter(s=>ids.has(s.rotationSlot||s.workout)&&!s.extra)}
+function recoveryInterval(cycle,index){
+  if(!model.personalPlan?.length)return Number(model.prefs.restDays)+1;
+  const position=(index+cycle.length)%cycle.length;
+  return Math.max(1,Math.floor((position+1)*7/cycle.length)-Math.floor(position*7/cycle.length));
+}
+function nextInfo(){
+  const rotationLast=newSessions()[0], cycle=rotationList();
+  const index=rotationLast?cycle.findIndex(workout=>workout.id===(rotationLast.rotationSlot||rotationLast.workout)):-1;
+  const next=cycle.find(workout=>workout.id===model.prefs.manualNext)||cycle[(index+1)%cycle.length];
+  const last=sessionsSorted().find(session=>!session.legacy&&
+    (PROGRAMME.some(workout=>workout.id===session.workout)||session.workout?.startsWith('custom-')||personalWorkout(session.workout)))||rotationLast;
+  const gap=recoveryInterval(cycle,index);
+  const eligible=last?plusCalendarDays(last.date,gap):new Date();
+  const ready=!last||daysBetween(last.date,now())>=gap;
+  return {last,next,eligible,ready,rotationLast};
+}
+function getEntries(s){return Object.entries(s?.entries||{}).flatMap(([id,arr])=>(arr||[]).filter(z=>z.done).map(z=>({id,...z}))) }
+function totalSets(s){return getEntries(s).length}
+function isGym(w){return w.id!=='D'}
+function previousFor(id){for(let s of sessionsSorted()){let z=(s.entries||{})[id];if(z&&z.some(q=>q.done))return {s,sets:z}}return null}
+function migrateLegacy(){if(model.migrated)return;let old=getJSON(LEGACY,[]);if(Array.isArray(old))for(let s of old){if(!s||!s.entries||!s.date)continue;const uid='legacy-'+String(s.id??s.date);if(!model.sessions.some(x=>x.id===uid))model.sessions.push({...s,id:uid,legacy:true});}let oldDraft=getJSON(LEGACY_DRAFT,null);if(oldDraft&&oldDraft.entries&&!model.draft){/* Retain old draft untouched: exported in safety backup, not silently reinterpreted. */}model.migrated=true;save();}
+function openDb(){return new Promise((ok,err)=>{if(!('indexedDB'in window))return err(new Error('unavailable'));let r=indexedDB.open('my-strength-v2',1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('app'))r.result.createObjectStore('app')};r.onsuccess=()=>ok(r.result);r.onerror=()=>err(r.error)})}
+function idbRead(){return new Promise((ok,err)=>{let t=db.transaction('app','readonly').objectStore('app').get('state');t.onsuccess=()=>ok(t.result);t.onerror=()=>err(t.error)})}
+function idbWrite(v){return new Promise((ok,err)=>{let tx=db.transaction('app','readwrite');tx.objectStore('app').put(v,'state');tx.oncomplete=()=>ok();tx.onerror=()=>err(tx.error)})}
+function save(){const data=JSON.stringify(model);try{localStorage.setItem(KEY,data)}catch(e){note('Storage limited. Download a backup in Settings.')}if(db)idbWrite(model).catch(()=>note('Storage error; export a backup.'))}
+function download(txt,name,type){const blob=new Blob([txt],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000)}
+function backup(){download(JSON.stringify({app:'my-strength',version:'3.4.0',exportedAt:new Date().toISOString(),state:model,legacyDraft:getJSON(LEGACY_DRAFT,null)},null,2),'my-strength-v3-4-0-backup-'+new Date().toISOString().slice(0,10)+'.json','application/json')}
+
+function exerciseLabel(id,session){return session?.exerciseSnapshots?.find(exercise=>exercise.id===id)?.name||CARDIO_MACHINES[id]?.name||byId(id)?.name||model.sessions.flatMap(s=>s.exerciseSnapshots||[]).find(e=>e.id===id)?.name||id}
+function csv(){
+  const rows=[['Date','Programme','Exercise','Set','Weight kg','Reps','Hold seconds','Completed','Notes','Bodyweight','Minutes','Treadmill speed','Speed unit','Treadmill incline']];
+  for(const session of sessionsSorted()){
+    for(const [id,sets] of Object.entries(session.entries||{})){
+      const unit=recordedUnit(session,id);
+      const bodyweight=session.bodyweight?.[id];
+      sets.forEach((set,index)=>rows.push([
+        new Date(session.date).toISOString().slice(0,10),session.workoutName||getWorkout(session.workout).name,exerciseLabel(id,session),index+1,
+        bodyweight?'':set.weight??'',unit==='min'?'':set.reps??'',set.seconds??'',set.done?'Yes':'No',session.notes||'',
+        bodyweight?'Yes':'',unit==='min'?set.reps??'':'',
+        id==='run'?set.speed??'':'',id==='run'&&set.speed!==''&&set.speed!==undefined?set.speedUnit||'km/h':'',id==='run'?set.incline??'':'',
+      ]));
+    }
+  }
+  download(rows.map(row=>row.map(cell=>'"'+String(cell??'').replaceAll('"','""')+'"').join(',')).join('\r\n'),'my-strength-v2-history.csv','text/csv;charset=utf-8');
+}
+
+function note(msg){let n=$('.toast');if(n)n.remove();let x=document.createElement('div');x.className='toast';x.textContent=msg;document.body.appendChild(x);setTimeout(()=>x.remove(),3400)}
+function themeApply(){let t=model.prefs.theme,dark=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.dataset.theme=dark?'dark':'light';document.documentElement.dataset.color=model.prefs.color||'ocean';document.documentElement.style.colorScheme=dark?'dark':'light';let m=$('meta[name="theme-color"]');if(m)m.content=dark?'#0e1623':'#f6f8fb'}
+window.matchMedia?.('(prefers-color-scheme:dark)')?.addEventListener?.('change',()=>{if(model.prefs.theme==='system'){themeApply();render()}});
+
+const SEARCH_EXERCISES=[
+  {id:'skull-crusher',name:'EZ-bar skull crusher',aliases:['skull crushers','skull crusher','lying triceps extension','lying barbell triceps extension'],muscles:['Triceps'],equipment:'Barbell / free weights',unit:'kg',sets:3,dose:'Weight and reps',image:'images/skull-crusher.webp',note:'Keep your upper arms steady and bend at the elbows. Lower the bar under control and leave clearance above your face.'},
+  {id:'battle-rope-waves',name:'Alternating battle rope waves',aliases:['rope wave swing','rope waves','battle ropes','battle rope swings','alternating rope waves'],muscles:['Shoulders','Forearms','Core'],equipment:'Other / mixed',unit:'sec',timer:false,sets:3,dose:'Seconds per set',image:'images/battle-rope-waves.webp',note:'Hold one rope end in each hand. Keep a soft bend in your knees and alternate lifting and lowering your hands to send waves toward the anchor.'},
+  {id:'conventional-deadlift',name:'Conventional barbell deadlift',aliases:['deadlift','dead lift','regular deadlift','regular dead lift','barbell deadlift','conventional deadlift'],muscles:['Glutes','Hamstrings','Lower back'],equipment:'Barbell / free weights',unit:'kg',sets:3,dose:'Weight and reps',image:'images/conventional-deadlift.webp',note:'Start with the bar over midfoot. Brace, keep the bar close, and stand tall without leaning back at the top.'},
+];
+function library(){
+  const exercises=new Map();
+  for(const workout of [...PROGRAMME,...OLD_PROGRAMME]){
+    for(const exercise of workout.exercises){
+      if(!exercises.has(exercise.id))exercises.set(exercise.id,exercise);
+    }
+  }
+  for(const exercise of SEARCH_EXERCISES)exercises.set(exercise.id,exercise);
+  for(const exercise of CATALOGUE)exercises.set(exercise.id,exercise);
+  return [...exercises.values()];
+}
+function equipment(x){if(x.equipment)return x.equipment;let n=x.name.toLowerCase();if(x.kind==='mobility'||x.kind==='stretch')return 'Mobility / stretch';if(x.kind==='isometric')return 'Isometric';if(/run|bike|cycl/.test(n)||x.unit==='min')return 'Cardio';if(x.kind==='bodyweight'||x.unit==='reps'||n.includes('plank')||n.includes('push-up')||n.includes('pull-up')||n.includes('bird dog'))return 'Bodyweight';if(/leg press|leg curl|leg extension|calf raise/.test(n))return 'Machines';if(/kettlebell/.test(n))return 'Kettlebells';if(/cable|pulldown|face pull|pallof|triceps pushdown/.test(n))return 'Cables';if(/dumbbell|one-arm|lateral raise|curl/.test(n))return 'Dumbbells';if(/barbell|squat|romanian deadlift|bench press|hip thrust/.test(n)&&!n.includes('bulgarian'))return 'Barbell / free weights';return 'Other / mixed'}
+function matchesMuscle(x,g){if(g==='all')return true;let map={'Legs':['Quads','Hamstrings','Calves','Glutes'],'Deltoids':['Shoulders','Rear shoulders'],'Arms':['Biceps','Triceps'],'Core & abs':['Core','Abs']};return (map[g]||[g]).some(m=>x.muscles.includes(m))}
+function muscleGroups(all){return [...new Set(['Legs','Deltoids','Arms','Core & abs',...all.flatMap(x=>x.muscles)])].sort()}
+function customOptions(){return (model.customWorkouts||[])}
+function cleanCustom(id){return customOptions().find(w=>w.id===id)}
+function builderLibrary(){
+  const exercises=new Map(library().map(exercise=>[exercise.id,exercise]));
+  for(const workout of [...PROGRAMME.map(programmeWorkout),...customOptions()]){
+    for(const exercise of workout.exercises){
+      if(!exercises.has(exercise.id))exercises.set(exercise.id,exercise);
+    }
+  }
+  for(const id of ui.customSelected){
+    if(selectedOnlineExercises.has(id))exercises.set(id,selectedOnlineExercises.get(id));
+  }
+  return [...exercises.values()];
+}
+function addOnlineExercise(exercise){
+  selectedOnlineExercises.set(exercise.id,exercise);
+  if(!ui.customSelected.includes(exercise.id))ui.customSelected=[...ui.customSelected,exercise.id];
+  tabTo('custom');
+  note(exercise.name+' selected. Save your '+(ui.editingProgramme?'changes':'custom workout')+' to keep it.');
+}
+function beginBuilder(workout=null,programme=false){
+  selectedOnlineExercises.clear();
+  ui.editingProgramme=programme?workout.id:null;
+  ui.editingCustom=workout&&!programme?workout.id:null;
+  ui.customSelected=workout?workout.exercises.map(exercise=>exercise.id):[];
+  ui.customName=workout?.name||'My custom workout';
+  ui.editScope='permanent';
+  ui.guideMuscle='all';
+  ui.guideType='all';
+  ui.builderSearch='';
+  tabTo('custom');
+}
+function leaveProgrammeEditor(id){
+  selectedOnlineExercises.clear();
+  ui.editingProgramme=null;
+  ui.customSelected=[];
+  ui.builderSearch='';
+  ui.openWorkout=id;
+  tabTo('workout');
+}
+function saveProgrammeExercises(){
+  const id=ui.editingProgramme;
+  const previous=getWorkout(id);
+  const available=new Map(builderLibrary().map(exercise=>[exercise.id,exercise]));
+  const exercises=ui.customSelected.map(exerciseId=>{
+    const retained=previous.exercises.find(exercise=>exercise.id===exerciseId);
+    const added=available.get(exerciseId);
+    return retained||(added&&{...added,optional:false});
+  }).filter(Boolean);
+  if(!exercises.length){note('Select at least one exercise.');return;}
+  if(model.draft?.workout===id&&!Array.isArray(model.draft.programmeExercises))
+    model.draft.programmeExercises=previous.exercises;
+  const weekly=ui.editScope==='week'&&!personalWorkout(id);
+  if(weekly){
+    const week=profileWeek(), existing=model.weeklyProgramme?.week===week?model.weeklyProgramme.workouts:{};
+    model.weeklyProgramme={week,workouts:{...existing,[id]:exercises}};
+  }else if(personalWorkout(id)){
+    model.personalPlan=model.personalPlan.map(workout=>workout.id===id?{...workout,exercises}:workout);
+  }else{
+    model.programmeExercises={...model.programmeExercises,[id]:exercises};
+    if(id==='A')model.gymACardioOrderSet=true;
+    if(model.weeklyProgramme?.workouts)delete model.weeklyProgramme.workouts[id];
+  }
+  save();
+  leaveProgrammeEditor(id);
+  note(weekly?'Exercises updated for this week.':'Exercises updated for future sessions.');
+}
+function saveCustom(){if(ui.editingProgramme)return saveProgrammeExercises();let name=($('#custom-name')?.value||ui.customName||'My custom workout').trim().slice(0,65);let ids=ui.customSelected;if(!ids.length){note('Select at least one exercise.');return}if(!name){note('Enter a workout name.');return}let lib=builderLibrary();let exercises=ids.map(id=>lib.find(x=>x.id===id)).filter(Boolean).map(x=>({...x}));let id=ui.editingCustom||'custom-'+Date.now();if(model.draft?.workout===id){note('Finish or discard the current draft before editing this workout.');return}let custom={id,name,focus:'Custom programme',short:exercises.length+' selected movements',place:'Flexible',color:'#2b887f',emoji:'✦',exercises};model.customWorkouts=ui.editingCustom?customOptions().map(w=>w.id===id?custom:w):[...customOptions(),custom];ui.customSelected=[];selectedOnlineExercises.clear();ui.customName='My custom workout';ui.editingCustom=null;save();ui.openWorkout=id;tabTo('workout');note('Custom workout saved. Choose to add, replace or repeat it in your rolling schedule.')}
+function searchWords(text){
+  return text.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+}
+function editDistance(a,b){
+  let row=Array.from({length:b.length+1},(_,index)=>index);
+  for(let i=0;i<a.length;i++){
+    const next=[i+1];
+    for(let j=0;j<b.length;j++){
+      next.push(Math.min(next[j]+1,row[j+1]+1,row[j]+(a[i]!==b[j])));
+    }
+    row=next;
+  }
+  return row[b.length];
+}
+function exerciseSearch(exercises,text){
+  const term=searchWords(text.slice(0,100));
+  if(!term)return {matches:exercises,correction:false};
+  const names=exercise=>[exercise.name,programmeExerciseLabel(exercise),...(exercise.aliases||[])].map(searchWords);
+  const words=term.split(' ');
+  const direct=exercises.map(exercise=>{
+    const labels=names(exercise);
+    const haystack=[...labels,searchWords(exercise.muscles.join(' '))].join(' ');
+    const score=labels.includes(term)?2:words.every(word=>haystack.includes(word))?1:0;
+    return {exercise,score};
+  }).filter(result=>result.score).sort((a,b)=>b.score-a.score);
+  if(direct.length)return {matches:direct.map(result=>result.exercise),correction:false};
+  if(term.length<3)return {matches:[],correction:false};
+  const limit=term.length<6?1:term.length<13?2:3;
+  const close=exercises.map(exercise=>{
+    const labels=names(exercise);
+    const candidates=words.length===1?labels.flatMap(label=>label.split(' ')):labels;
+    return {exercise,distance:Math.min(...candidates.map(label=>editDistance(term,label)))};
+  }).filter(result=>result.distance<=limit).sort((a,b)=>a.distance-b.distance).slice(0,5);
+  return {matches:close.map(result=>result.exercise),correction:close.length>0};
+}
+function builderSearchResults(all=builderLibrary()){
+  const filtered=all.filter(exercise=>matchesMuscle(exercise,ui.guideMuscle)&&(ui.guideType==='all'||equipment(exercise)===ui.guideType));
+  const {matches,correction}=exerciseSearch(filtered,ui.builderSearch);
+  return `${correction?`<p role="status" class="tiny muted">Did you mean ${safe(matches[0].name)}?</p>`:''}
+    ${matches.length?`<div class="builder-list">${matches.slice(0,80).map(exercise=>{
+      const selected=ui.customSelected.includes(exercise.id);
+      return `<div class="builder-result">
+        <button type="button" class="builder-ex ${selected?'chosen':''}" data-act="toggleCustomExercise" data-id="${safe(exercise.id)}" aria-pressed="${selected}">
+          ${exerciseArt(exercise)?`<img src="${safe(exerciseArt(exercise))}" loading="lazy" alt="">`: ''}
+          <span class="grow"><b>${safe(programmeExerciseLabel(exercise))}</b><small>${safe(exercise.muscles.join(', '))}</small></span>
+          <span class="selection-dot" aria-hidden="true">${selected?'✓':'+'}</span>
+        </button>
+        ${exerciseArt(exercise)?`<button type="button" class="btn secondary small" data-act="showArt" data-id="${safe(exercise.id)}" aria-label="Enlarge illustration for ${safe(exercise.name)}">Illustration</button>`: ''}
+      </div>`;
+    }).join('')}</div>`:'<p role="status" class="tiny muted">No matching exercises. Try another spelling or broaden the filters.</p>'}`;
+}
+function homeStage(exercise){
+  return HOME_STAGES.includes(exercise.stage)?exercise.stage:'Added exercises';
+}
+function programmeSelection(workout,all){
+  const available=new Map([...all,...workout.exercises].map(exercise=>[exercise.id,exercise]));
+  return ui.customSelected.map(id=>available.get(id)).filter(Boolean);
+}
+function programmeRows(workout,selected){
+  const labels=workout.id==='D'?[...HOME_STAGES,'Added exercises']:[null];
+  return labels.map(stage=>{
+    const exercises=stage?selected.filter(exercise=>homeStage(exercise)===stage):selected;
+    if(!exercises.length)return '';
+    return `${stage?`<h3>${stage}</h3>`:''}${exercises.map((exercise,index)=>{
+      const name=programmeExerciseLabel(exercise);
+      return `<div class="programme-exercise" data-exercise="${safe(exercise.id)}">
+        <span>${safe(name)}${exercise.optional?' · Optional':''}</span>
+        <div class="programme-exercise-actions">
+          ${[[-1,'↑','up'],[1,'↓','down']].map(([step,arrow,direction])=>`<button type="button" class="btn secondary small" data-act="moveProgrammeExercise" data-id="${safe(exercise.id)}" data-step="${step}" aria-label="Move ${safe(name)} ${direction}" ${!exercises[index+step]?'disabled':''}>${arrow}</button>`).join('')}
+          <button type="button" class="small-link" data-act="toggleCustomExercise" data-id="${safe(exercise.id)}" aria-label="Remove ${safe(name)}">Remove</button>
+        </div>
+      </div>`;
+    }).join('')}`;
+  }).join('');
+}
+function moveProgrammeExercise(id,step){
+  if(!ui.editingProgramme||![-1,1].includes(step))return;
+  const workout=getWorkout(ui.editingProgramme);
+  const selected=programmeSelection(workout,builderLibrary());
+  const exercise=selected.find(item=>item.id===id);
+  if(!exercise)return;
+  const group=workout.id==='D'?selected.filter(item=>homeStage(item)===homeStage(exercise)):selected;
+  const neighbor=group[group.indexOf(exercise)+step];
+  if(!neighbor)return;
+  const from=ui.customSelected.indexOf(id),to=ui.customSelected.indexOf(neighbor.id);
+  [ui.customSelected[from],ui.customSelected[to]]=[ui.customSelected[to],ui.customSelected[from]];
+  const scroll=$('.programme-selection').scrollTop;
+  const pageScroll=window.scrollY;
+  render();
+  const row=$(`[data-exercise="${CSS.escape(id)}"]`);
+  const sameDirection=row?.querySelector(`[data-step="${step}"]:not([disabled])`);
+  (sameDirection||row?.querySelector('[data-step]:not([disabled])'))?.focus({preventScroll:true});
+  $('.programme-selection').scrollTop=scroll;
+  window.scrollTo(0,pageScroll);
+}
+function customBuilder(){
+  const all=builderLibrary(),selected=ui.customSelected,muscles=muscleGroups(all),types=[...new Set(all.map(equipment))].sort();
+  const programme=ui.editingProgramme?getWorkout(ui.editingProgramme):null;
+  const selectedExercises=programme?programmeSelection(programme,all):selected.map(id=>all.find(exercise=>exercise.id===id)).filter(Boolean);
+  return `${programme?`<button type="button" class="back" data-act="cancelProgramme">← Cancel</button><h1>Edit ${safe(programme.name)} exercises</h1><p class="subtitle">Add or remove exercises, or use the arrows to change their order. ${programme.id==='D'?'Home D exercises move within their own stage. ':''}Changes apply to your next workout.</p> ${!personalWorkout(programme.id)?`<label class="panel programme-scope">Apply changes<select id="programme-edit-scope"><option value="permanent">Permanently</option><option value="week" ${ui.editScope==='week'?'selected':''}>This week only</option></select></label>`:''}`:
+    `<div class="kicker">MAKE IT YOURS</div><h1>${ui.editingCustom?'Edit':'Build'} custom programme</h1><p class="subtitle">Select exercises to save as a reusable workout.</p>`}<div class="panel stack">${programme?'':`<label class="field-label" for="custom-name">Workout name</label><input id="custom-name" class="search" value="${safe(ui.customName)}" placeholder="My custom workout">`}<div class="flex-between"><b>${selected.length} selected</b>${programme?'<button type="button" class="small-link" data-act="resetProgramme">Restore defaults</button>':'<button type="button" class="small-link" data-act="customClear">Clear selection</button>'}</div> ${programme?`<button type="button" class="btn primary" data-act="saveCustom">Save exercise changes</button><h2>Exercises in this session</h2><div class="programme-selection stack" role="region" tabindex="0" aria-label="Exercises in this session">`:''}${programme?programmeRows(programme,selectedExercises):selectedExercises.map(exercise=>`<div class="flex-between"><span>${safe(exercise.name)}${exercise.optional?' · Optional':''}</span><button type="button" class="small-link" data-act="toggleCustomExercise" data-id="${safe(exercise.id)}" aria-label="Remove ${safe(exercise.name)}">Remove</button></div>`).join('')}${programme?` ${selectedExercises.length?'':'<p class="muted">No exercises selected.</p>'}</div><h2>Add exercises</h2>`:''}<div class="filter-pair"><label>Muscle group<select id="builder-muscle"><option value="all">All muscles</option>${muscles.map(m=>`<option ${m===ui.guideMuscle?'selected':''}>${safe(m)}</option>`).join('')}</select></label><label>Exercise type<select id="builder-type"><option value="all">All types</option>${types.map(t=>`<option ${t===ui.guideType?'selected':''}>${safe(t)}</option>`).join('')}</select></label></div><label class="field-label" for="builder-search">Search exercises by name</label><div class="search-wrap"><input type="search" autocapitalize="off" autocomplete="off" spellcheck="false" class="search" id="builder-search" placeholder="Search exercises..." value="${safe(ui.builderSearch)}"><div class="search-actions"><button type="button" class="btn secondary small" data-act="builderPrompt">Type</button><button type="button" class="btn secondary small" data-act="builderSearch">Search</button><button type="button" class="btn secondary small" data-act="builderClear">Clear</button></div></div><div id="builder-results">${builderSearchResults(all)}</div>${programme?'':`<button class="btn primary full" data-act="saveCustom">${ui.editingCustom?'Update':'Save'} custom workout (${selected.length} exercises)</button>`}</div></div>`}
+
+function customList(){return `<div class="section-title"><h2>Custom programme</h2><span>${customOptions().length} saved</span></div><div class="panel stack"><p class="tiny muted">Create a workout using any exercises from the library, then add it to your rotation or use it instead of one of A–D.</p><button class="btn primary full" data-act="newCustom">+ Build custom workout</button>${customOptions().map(w=>`<div class="flex-between custom-saved"><button class="link" data-act="open" data-id="${w.id}"><b>${safe(w.name)}</b> · ${w.exercises.length} exercises ${model.prefs.rotationAddons.some(a=>a.id===w.id)?'· In rotation':''}</button>${model.prefs.rotationAddons.some(a=>a.id===w.id)?`<button class="small-link" data-act="removeAddon" data-id="${w.id}">Unlink</button>`:''}<button class="small-link" data-act="editCustom" data-id="${w.id}">Edit</button><button class="small-link" data-act="deleteCustom" data-id="${w.id}">Delete</button></div>`).join('')}</div>`}
+function customStartControls(w){if(!w.id.startsWith('custom-'))return '';return `<div class="panel stack"><h2>Where should this session go?</h2><p class="tiny muted">Choose a one-off extra workout, add it to the repeating sequence, or replace one A/B/C/D session this cycle. A full recovery day is still recommended after every completed session.</p><label class="choice-row"><input type="radio" name="custom-mode" value="extra" ${ui.customReplace==='extra'?'checked':''}> One-off extra (rotation unchanged)</label><label class="choice-row"><input type="radio" name="custom-mode" value="add" ${ui.customReplace==='add'?'checked':''}> Add to repeating rotation</label><label class="choice-row"><input type="radio" name="custom-mode" value="replace" ${ui.customReplace==='replace'?'checked':''}> Replace a rolling workout once</label><label>${ui.customReplace==='add'?'Insert after':'Replace'} which workout?<select id="custom-target" ${ui.customReplace==='extra'?'disabled':''}>${rotationBase().map(z=>`<option value="${z.id}" ${ui.customTarget===z.id?'selected':''}>${safe(z.name)} · ${safe(z.focus)}</option>`).join('')}</select></label></div>`}
+function monthCalendar(){let base=new Date(),first=new Date(base.getFullYear(),base.getMonth()+ui.monthOffset,1),month=first.getMonth(),year=first.getFullYear(),start=(first.getDay()+6)%7,total=new Date(year,month+1,0).getDate(),today=new Date();let byDay={};for(let s of model.sessions){let d=dateOf(s.date);if(d.getFullYear()!==year||d.getMonth()!==month)continue;(byDay[d.getDate()]||=[]).push(s)}let cells=Array.from({length:start+total},(_,i)=>i<start?null:i-start+1);while(cells.length%7)cells.push(null);return `<div class="kicker">YOUR TRAINING DIARY</div><h1>Monthly calendar</h1><p class="subtitle">Completed workouts are recorded here automatically. Tap a marked date to see the sessions you completed.</p><div class="panel stack"><div class="flex-between calendar-controls"><button class="btn secondary small" data-act="monthChange" data-step="-1">← Previous</button><h2>${first.toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h2><button class="btn secondary small" data-act="monthChange" data-step="1">Next →</button></div><div class="calendar-grid">${['M','T','W','T','F','S','S'].map(x=>`<span class="day-label">${x}</span>`).join('')}${cells.map(day=>day?`<button class="calendar-day ${today.getDate()===day&&today.getMonth()===month&&today.getFullYear()===year?'today':''} ${byDay[day]?.length?'has-workout':''}" data-act="calendarDay" data-day="${day}"><b>${day}</b><span>${(byDay[day]||[]).map(s=>`<i title="${safe((s.workoutName||getWorkout(s.workout).name))}"></i>`).join('')}</span></button>`:'<span class="calendar-empty"></span>').join('')}</div><div class="calendar-details" id="calendar-details"><h3>Sessions this month</h3>${Object.keys(byDay).length?Object.entries(byDay).sort((a,b)=>Number(b[0])-Number(a[0])).map(([d,list])=>list.map(s=>`<button class="history-row" data-act="historyDetail" data-id="${safe(s.id)}"><span><b>${d} ${first.toLocaleDateString('en-GB',{month:'short'})} · ${safe((s.workoutName||getWorkout(s.workout).name))}</b><small>${totalSets(s)} sets completed</small></span>${icon('arrow')}</button>`).join('')).join(''):'<p class="tiny muted">No workouts recorded this month yet.</p>'}</div></div>`}
+function lightbox() {
+  const x = byId(ui.guideId);
+  if (!x) return;
+  const source = exerciseArt(x);
+  if (source) showExerciseArt(x.name, source, x.image ? x.note || 'Move slowly and use a comfortable range.' : '');
+}
+
+function showExerciseArt(name, source, note = '') {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'art-modal';
+  dialog.setAttribute('aria-labelledby', 'art-title');
+  dialog.innerHTML = `
+    <div class="art-layout">
+      <div class="art-header">
+        <h2 id="art-title">${safe(name)}</h2>
+        <button type="button" class="btn secondary small" data-act="closeArt" autofocus>Close ×</button>
+      </div>
+      <div class="art-frame">
+        <img src="${safe(source)}" alt="Full exercise illustration of ${safe(name)}">
+      </div>
+      ${note ? `<p>${safe(note)}</p>` : ''}
+    </div>`;
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  document.body.appendChild(dialog);
+  dialog.showModal();
+}
+window.MyStrengthShowArt = showExerciseArt;
+
+function scannedIllustration(exercise) {
+  return exercise.kind === 'scanned' ? window.MyStrengthAI?.illustrationFor(exercise.name) : null;
+}
+function audioUnlock(){if(!model.prefs.sound)return;try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==='suspended')audioCtx.resume()}catch{}}
+function beep(kind='tick'){if(!model.prefs.sound)return;try{audioUnlock();if(!audioCtx)return;let o=audioCtx.createOscillator(),g=audioCtx.createGain(),v=kind==='softPush'?.027:model.prefs.volume==='soft'?.035:model.prefs.volume==='loud'?.2:.095;let duration=kind==='finish'?.65:kind==='half'?.13:.11;o.type='sine';o.frequency.value=kind==='softPush'?490:kind==='finish'?880:kind==='start'?760:kind==='half'?620:kind==='last'?900:520;g.gain.setValueAtTime(0.001,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(v*(kind==='finish'?1.3:1),audioCtx.currentTime+.018);g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+duration);o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+duration+.01)}catch{}}
+
+function icon(name){let paths={home:'<path d="m3 10 9-7 9 7v10H3z"/><path d="M9 21v-7h6v7"/>',train:'<path d="M2 10v4m3-6v8m3-6v4m8-4v4m3-6v8m3-6v4M2 12h20"/>',guide:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h4"/>',progress:'<path d="m3 18 6-7 4 3 8-10"/><path d="M16 4h5v5"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/>',ai:'<rect x="2" y="4" width="20" height="16" rx="3"/><path d="M9 9l6 3-6 3z"/>',history:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',check:'<path d="m4 12 5 5L20 6"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',arrow:'<path d="m5 12 14 0m-6-6 6 6-6 6"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4M17.6 17.6 19 19M19 5l-1.4 1.4M6.4 17.6 5 19"/>',moon:'<path d="M20 15A8 8 0 0 1 9 4a8 8 0 1 0 11 11z"/>',pause:'<path d="M8 5v14M16 5v14"/>',play:'<path d="m8 5 12 7-12 7z"/>',refresh:'<path d="M20 7A8 8 0 1 0 21 12M20 3v5h-5"/>'};return `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths[name]||paths.home}</svg>`}
+function tabTo(page){ui.page=page;render();window.scrollTo(0,0)}
+function workoutCaption(workout){
+  return ['A','B','C','D'].includes(workout.id)
+    ? workout.id+' · '+workout.focus : workout.name+' · '+workout.focus;
+}
+function visibleWorkoutExercises(workout){
+  return workout.exercises.filter(exercise=>!exercise.optional||model.prefs.includeOptional);
+}
+function home(){
+  const info=nextInfo(), draft=model.draft, cycle=rotationList();
+  const workout=draft?{...workoutForDraft(draft),exercises:scanExerciseList(draft)}:info.next;
+  const sets=draft?totalSets(draft):0, count=visibleWorkoutExercises(workout).length;
+  const today=new Date();
+  const todaySession=sessionsSorted().find(session=>daysBetween(session.date,today)===0);
+  let scheduled=info.ready?today:info.eligible;
+  if(draft)scheduled=today;
+  const position=cycle.findIndex(item=>item.id===workout.id);
+  const plan=[];
+  if(position<0&&draft)plan.push({workout,date:today});
+  for(let offset=0;offset<Math.min(cycle.length,4);offset++){
+    const index=(Math.max(0,position)+offset)%cycle.length;
+    plan.push({workout:cycle[index],date:scheduled});
+    scheduled=plusCalendarDays(scheduled,recoveryInterval(cycle,index));
+  }
+  const dateFormat=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric'});
+  return `<section class="flex-between home-greeting">
+    <div><h1>${model.profile?`Hello ${safe(model.profile.name)}`:'Welcome to My Strength'}</h1>
+    <p>${model.profile?safe(greeting):'Ready for your next workout?'}</p></div>
+    <button class="btn secondary small" data-act="profileOpen">Your details</button>
+    </section>
+    <section class="hero ready-to-train">
+      <h2>Ready to train</h2>
+      ${todaySession?`<p class="home-trained-today">Trained today · ${safe(todaySession.workoutName||getWorkout(todaySession.workout).name)}</p>`:''}
+      <ul class="ready-days">${plan.map(({workout:day,date},i)=>`<li>
+        <b>${safe(workoutCaption(day))}</b>
+        <small>${daysBetween(today,date)===0?'Today':i===0?'Next':'Upcoming'} · ${dateFormat.format(date)}</small>
+      </li>`).join('')}</ul>
+      <div class="hero-actions"><button class="btn primary home-begin" data-act="beginTraining">
+        <b>${sets?'Continue training':'Begin training'}</b>
+        <small>${safe(workoutCaption(workout))} · ${count} ${count===1?'exercise':'exercises'}</small>
+      </button><button class="btn secondary" data-page="train">Training details</button></div>
+    </section>`;
+}
+function showSafetyOnce(){
+  if(!model.draft||model.draft.safetyShown)return;
+  model.draft.safetyShown=true;
+  save();
+  const dialog=document.createElement('dialog');
+  dialog.className='train-safety panel';
+  dialog.setAttribute('aria-labelledby','train-safety-title');
+  dialog.innerHTML=`<form method="dialog" class="stack">
+    <h2 id="train-safety-title">Train safely</h2>
+    <ul><li>Keep water nearby and take breaks when you need them.</li>
+    <li>Work at a pace you can control and ease off if you’re pushing too hard.</li>
+    <li>If you feel unwell, stop and seek medical help.</li>
+    <li>If you’re training alone, tell someone where you are and when you expect to finish.</li></ul>
+    <button class="btn primary" type="submit" autofocus>Start workout</button>
+    </form>`;
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  document.body.append(dialog);
+  dialog.showModal();
+}
+function beginTraining(){
+  const workout=model.draft?getWorkout(model.draft.workout):nextInfo().next;
+  const addon=model.prefs.rotationAddons.find(item=>item.id===workout.id);
+  if(!model.draft&&addon){
+    ui.customReplace='add';
+    ui.customTarget=addon.after;
+  }
+  startWorkout(workout.id);
+}
+
+function workoutButton(w){let count=newSessions().filter(s=>s.workout===w.id).length;return `<button class="workout-tile" data-act="open" data-id="${w.id}"><span class="workout-symbol" style="background:${w.color}23;color:${w.color}">${w.emoji}</span><span class="grow"><b>${safe(w.name)}</b><small>${safe(w.focus)} · ${count} logged</small></span>${icon('arrow')}</button>`}
+function train(){
+  const info=nextInfo(),recent=sessionsSorted().slice(0,3);
+  const recentWorkouts=model.sessions.filter(session=>now()-Number(session.date)<28*86400000);
+  const sets=recentWorkouts.reduce((count,session)=>count+totalSets(session),0);
+  return `<button class="back" data-page="home">‹ Home</button><h1>Train</h1>
+    ${model.draft?`<section class="hero">
+      <span class="eyebrow">WORKOUT IN PROGRESS</span>
+      <h2>${safe(getWorkout(model.draft.workout).name)}</h2>
+      <p>${totalSets(model.draft)} sets completed</p>
+      <div class="hero-actions"><button class="btn primary" data-act="resume">Resume workout</button><button class="btn secondary" data-act="schedule">Plan next workout</button></div>
+    </section>`:`<section class="hero">
+      <div class="flex-between"><span class="eyebrow">NEXT WORKOUT</span><span class="status ${info.ready?'ready':'recover'}">${info.ready?'Ready':'Rest day'}</span></div>
+      <h2>${safe(info.next.name)} <span>· ${safe(info.next.focus)}</span></h2>
+      ${info.last?`<p>Last workout ${dateShort(info.last.date)} · Next eligible ${dateLong(info.eligible)}</p>`:''}
+      <div class="hero-actions"><button class="btn primary" data-act="open" data-id="${safe(info.next.id)}">View workout ${icon('arrow')}</button><button class="btn secondary" data-act="schedule">Change workout</button></div>
+      ${info.ready?'':'<div class="hero-hint">You can start early if you feel ready.</div>'}
+    </section>`}
+    <div class="section-title"><h2>Your rolling programme</h2></div>
+    <div class="workout-list">${rotationList().map(workoutButton).join('')}</div>
+    ${model.personalPlan?.length?`<details class="panel"><summary>Original Gym A, Gym B, Gym C and Home D</summary><div class="workout-list">${PROGRAMME.map(programmeWorkout).map(workoutButton).join('')}</div></details>`: ''}
+    ${customList()}
+    <div class="section-title"><h2>Recent activity</h2><button class="link" data-page="history">Training history</button></div>
+    <div class="summary-grid stats-two">
+      <div class="mini-stat"><span>Workouts</span><strong>${recentWorkouts.length}</strong><small>last 28 days</small></div>
+      <div class="mini-stat"><span>Completed sets</span><strong>${sets}</strong><small>last 28 days</small></div>
+    </div>
+    ${recent.length?`<div class="panel">${recent.map(session=>`<button class="history-row" data-act="historyDetail" data-id="${safe(session.id)}"><span><b>${safe(session.workoutName||getWorkout(session.workout).name)}</b><small>${dateShort(session.date)} · ${totalSets(session)} sets</small></span>${icon('arrow')}</button>`).join('')}</div>`:'<div class="empty">Your training history starts when you finish a workout.</div>'}`;
+}
+function schedule(){
+  const info=nextInfo(),cycle=rotationList();
+  const start=cycle.findIndex(workout=>workout.id===info.next.id);
+  let date=info.last?info.eligible:new Date();
+  return `<button class="back" data-page="train">← Train</button><h1>Plan your next session</h1>
+    <p class="subtitle">The dates move with your completed workouts.</p><section class="panel stack">
+    <div class="pick-grid">${cycle.map(workout=>`<button class="pick ${info.next.id===workout.id?'active':''}" data-act="manual" data-id="${safe(workout.id)}"><b>${safe(workout.name)}</b><small>${safe(workout.focus)}</small></button>`).join('')}</div>
+    <button class="btn secondary full" data-act="automatic">Use automatic rotation</button>
+    ${model.personalPlan?.length?`<p>${model.personalPlan.length} planned training days per week. <button class="link" data-act="profileOpen">Edit training profile</button></p>`:
+      `<label for="restDays">Full rest days between sessions</label><select id="restDays" data-pref="restDays">
+      ${[1,2,3].map(days=>`<option value="${days}" ${model.prefs.restDays==days?'selected':''}>${days} full ${days===1?'day':'days'}</option>`).join('')}</select>`}
+    </section><h2 class="minor-heading">Upcoming rotation</h2><div class="panel">${cycle.map((_,offset)=>{
+      const index=(start+offset)%cycle.length,workout=cycle[index],display=dateLong(date);
+      date=plusCalendarDays(date,recoveryInterval(cycle,index));
+      return `<div class="schedule-row"><span class="schedule-num">${offset+1}</span><span class="grow"><b>${safe(workout.name)}</b><small>${safe(workout.focus)}</small></span><span class="muted">${display}</span></div>`;
+    }).join('')}</div>`;
+}
+function openWorkout(){let w=getWorkout(ui.openWorkout),rec=previousFor(w.exercises[0]?.id);return `<button class="back" data-page="train">← Train</button><div class="kicker">${w.place==='Home'?'AT-HOME TRAINING':'GYM TRAINING'}</div><h1>${safe(w.name)} <span class="muted">· ${safe(w.focus)}</span></h1><p class="subtitle">${w.id==='D'?'Guided mobility, functional strength, isometrics and stretching. Approximately 35–45 minutes.':'Strength work first. Use controlled technique and record your actual working sets.'}</p>${customStartControls(w)}<div class="panel flex-between"><div><b>${w.exercises.filter(x=>!x.optional).length} movements</b><p class="tiny muted">${w.minutes?`${safe(w.minutes)} minute plan, including rests`:w.id==='D'?'Mobility, strength and cool-down':'Training session'}</p></div><button class="btn primary" data-act="start" data-id="${w.id}">${model.draft?.workout===w.id?'Resume':'Start'} workout →</button> ${(personalWorkout(w.id)||PROGRAMME.some(workout=>workout.id===w.id))?`<button type="button" class="btn secondary" data-act="editProgramme" data-id="${safe(w.id)}">Edit exercises</button>`: ''}</div><div class="section-title"><h2>Exercise guide</h2><span>Tap for coaching tips</span></div><div class="exercise-list">${w.exercises.filter(x=>!x.optional||model.prefs.includeOptional).map(x=>`<button class="exercise-row" data-act="detail" data-id="${x.id}">${exerciseArt(x)?`<img loading="lazy" class="art-contain" src="${safe(exerciseArt(x))}" alt="${safe(x.name)} exercise guide">`: ''}<span class="grow"><b>${safe(programmeExerciseLabel(x))}</b><small>${safe(x.dose)}${x.optional?' · Optional':''}</small></span>${icon('arrow')}</button>`).join('')}</div>`}
+function isTimedExercise(exercise){
+  return exercise.unit==='sec'||exercise.kind==='isometric'||exercise.kind==='stretch';
+}
+function canLogBodyweight(exercise){
+  return ['kg','reps'].includes(exercise.unit)&&exercise.stage!=='cardio'&&!isTimedExercise(exercise);
+}
+function logsBodyweight(draft,exercise){
+  if(!canLogBodyweight(exercise))return false;
+  const existingLoad=draft.entries?.[exercise.id]?.some(set=>Number(set.weight)>0);
+  return draft.bodyweight?.[exercise.id]??(!existingLoad&&(exercise.unit==='reps'||exercise.kind==='bodyweight'||exercise.id==='pullups'));
+}
+function logsWeight(draft,exercise){
+  if(canLogBodyweight(exercise))return !logsBodyweight(draft,exercise);
+  return exercise.unit==='kg'&&exercise.stage!=='cardio';
+}
+function updateBodyweight(input){
+  const draft=model.draft;
+  const exercise=byId(input.dataset.bodyweight);
+  if(!draft?.entries?.[exercise?.id]||!canLogBodyweight(exercise))return;
+  draft.bodyweight={...draft.bodyweight,[exercise.id]:input.checked};
+  const scroll=window.scrollY;
+  save();
+  render();
+  document.getElementById(input.id)?.focus({preventScroll:true});
+  window.scrollTo(0,scroll);
+}
+function programmeExerciseLabel(exercise){
+  return exercise.id==='bikeeasy'?'Warm-up cardio':CARDIO_MACHINES[exercise.id]?.name||exercise.name;
+}
+function cardioMachineFor(draft,exercise){
+  if(exercise?.unit!=='min')return null;
+  const fallback=exercise.cardioId||(exercise.id==='bikeeasy'?'cycle':exercise.id);
+  if(!Object.hasOwn(CARDIO_MACHINES,fallback))return null;
+  const setting=draft.cardioMachines?.[exercise.id];
+  return CARDIO_MACHINES[Object.hasOwn(CARDIO_MACHINES,setting)?setting:fallback];
+}
+function exercisePrevious(exercise){
+  const machine=cardioMachineFor(model.draft,exercise);
+  return previousFor(machine?.id||exercise.id)
+    ||(exercise.id==='bikeeasy'&&machine?.id==='cycle'?previousFor('bikeeasy'):null);
+}
+function selectCardioMachine(button){
+  const draft=model.draft;
+  const id=button.dataset.id,machine=button.dataset.machine;
+  const exercise=byId(id);
+  if(!draft?.entries?.[id]||!cardioMachineFor(draft,exercise)||!Object.hasOwn(CARDIO_MACHINES,machine))return;
+  draft.cardioMachines={...draft.cardioMachines,[id]:machine};
+  save();
+  renderKeepingPosition(`#ex-${CSS.escape(id)} [data-machine="${machine}"]`);
+}
+function workoutEntries(draft,exercises){
+  const bodyweight={...draft.bodyweight},entries={...draft.entries};
+  const cardioEntries=new Map(),snapshots=new Map();
+  for(const exercise of draft.retiredExercises||[])entries[exercise.id]=draftCompletedSets(draft,exercise.id);
+  for(const exercise of exercises){
+    const machine=cardioMachineFor(draft,exercise);
+    const snapshot={id:exercise.id,name:exercise.name,muscles:exercise.muscles,unit:exercise.unit};
+    if(machine){
+      const logged=(entries[exercise.id]||[]).map(set=>{
+        if(machine.id==='run')return set;
+        const {speed,speedUnit,incline,...bikeSet}=set;
+        return bikeSet;
+      });
+      cardioEntries.set(machine.id,[...(cardioEntries.get(machine.id)||[]),...logged]);
+      delete entries[exercise.id];
+      snapshots.set(machine.id,{...snapshot,id:machine.id,name:machine.name});
+    }else{
+      snapshots.set(exercise.id,snapshot);
+      if(!logsBodyweight(draft,exercise))continue;
+      bodyweight[exercise.id]=true;
+      if(entries[exercise.id])entries[exercise.id]=entries[exercise.id].map(set=>({...set,weight:''}));
+    }
+  }
+  for(const [id,sets] of cardioEntries)entries[id]=sets;
+  return {entries,bodyweight,exerciseSnapshots:[...snapshots.values()]};
+}
+function recordedUnit(session,id){
+  return session.exerciseSnapshots?.find(item=>item.id===id)?.unit||byId(id)?.unit;
+}
+function recordedSet(session,id,set){
+  const unit=recordedUnit(session,id);
+  const load=session.bodyweight?.[id]?'Bodyweight · ':set.weight?`${safe(set.weight)} kg · `:'';
+  if(set.seconds)return `${load}${safe(set.seconds)} s`;
+  return `${load}${safe(set.reps||'–')} ${unit==='min'?'min':'reps'}${unit==='min'?treadmillSummary(set):''}`;
+}
+function setDefaults(x){return Array.from({length:x.sets||1},()=>({weight:'',reps:'',seconds:'',done:false}))}
+function startWorkout(id,focus,showSafety=true){if(model.draft&&model.draft.workout!==id){if(!confirm('You have another unfinished workout. Replace its draft? (Completed sessions remain safe.)'))return;holdStop(false);restStop();}let w=getWorkout(id);if(model.draft?.workout!==id){if(id.startsWith('custom-')&&!rotationBase().some(item=>item.id===ui.customTarget))ui.customTarget=rotationBase()[0].id;let entries={};for(let x of w.exercises)entries[x.id]=setDefaults(x);model.draft={workout:id,started:now(),entries,notes:'',rounds:{},customMode:id.startsWith('custom-')?ui.customReplace:null,addonAfter:id.startsWith('custom-')?ui.customTarget:null,extra:id.startsWith('custom-')&&ui.customReplace==='extra',rotationSlot:id.startsWith('custom-')&&(ui.customReplace==='replace'?ui.customTarget:ui.customReplace==='add'?id:null)};save()}ui.openWorkout=id;tabTo('active');if(showSafety)showSafetyOnce();if(focus){setTimeout(()=>document.getElementById('ex-'+focus)?.scrollIntoView({behavior:'smooth',block:'start'}),50)}}
+function copyPrevious(id){const exercise=byId(id);if(!model.draft||!exercise)return;let prev=exercisePrevious(exercise);if(!prev)return;let entry=model.draft.entries[id],from=prev.sets.filter(z=>z.done);entry.forEach((z,i)=>{let p=from[i]||from[from.length-1];if(p){z.weight=String(p.weight??'');z.reps=String(p.reps??'');z.seconds=String(p.seconds??'');for(const field of ['speed','speedUnit','incline'])z[field]=p[field]??'';z.done=false}});save();render();note('Previous set values copied. Check them before training.')}
+function suggestion(x){if(!logsWeight(model.draft,x)||x.stage==='warmup')return null;let last=previousFor(x.id);if(!last||last.s.bodyweight?.[x.id])return null;let sets=last.sets.filter(z=>z.done);if(sets.length<x.sets||!sets.every(z=>Number(z.reps)>=x.hi&&Number(z.weight)>0))return null;let weights=sets.map(z=>Number(z.weight)),min=Math.min(...weights),max=Math.max(...weights);if(min!==max)return null;let increment=['squat','rdl','legpress','thrust','reverse','calfstand'].includes(x.id)?5:2.5;return `You reached ${x.hi} reps in all ${x.sets} sets last time. Consider ${min+increment} kg next time if technique and effort were good.`}
+function setMarkup(x,i,z){const prior=exercisePrevious(x);const previous=prior?.sets?.[i];const isTime=isTimedExercise(x);const hasWeight=logsWeight(model.draft,x);let valueField=x.unit==='min'?'minutes':isTime?'seconds':'reps';let v=isTime?z.seconds:z.reps;const entry=(key,label,value)=>`<button type="button" class="entry-box entry-button" data-act="numberEntry" data-id="${x.id}" data-i="${i}" data-field="${key}" aria-label="Enter ${label.toLowerCase()} for ${safe(x.name)} set ${i+1}"><span>${label}</span><strong>${safe(value)||'<em>Tap to enter</em>'}</strong></button>`;return `<div class="set-row ${z.done?'completed':''}"><span class="set-number">${i+1}</span>${hasWeight?entry('weight','KG',z.weight):''}${entry(isTime?'seconds':'reps',valueField.toUpperCase(),v)}<button class="set-check ${z.done?'checked':''}" data-act="tick" data-id="${x.id}" data-i="${i}" aria-label="${z.done?'Undo':'Complete'} set ${i+1}">${icon('check')}</button>${isTime&&x.timer!==false&&!z.done?`<button class="timer-mini" data-act="holdStart" data-id="${x.id}" data-i="${i}" aria-label="Start ${x.name} timer">${icon('clock')}</button>`:''}${previous?`<small class="set-prev">Last: ${recordedSet(prior.s,x.id,previous)}</small>`:''}</div>`}
+function stageGroup(w,stage){let list=w.exercises.filter(x=>x.stage===stage&&(!x.optional||model.prefs.includeOptional));if(!list.length)return '';let sets=list.reduce((m,x)=>Math.max(m,x.sets),1),done=model.draft.rounds[stage]||0;return `<section class="stage"><div class="stage-heading"><div><span class="eyebrow">HOME D · ${stage.toUpperCase()}</span><h2>${stage==='Mobility'?'Joint mobility':stage==='Circuit'?'Functional circuit':stage==='Isometrics'?'Isometric holds':stage==='Cool-down'?'Cool-down stretches':'Extra movements'}</h2><small>${stage==='Circuit'||stage==='Isometrics'?`${sets} rounds · Rest as needed`:'Controlled movement · Stay within a comfortable range'}</small></div>${(stage==='Circuit'||stage==='Isometrics')?`<span class="round-pill">Round ${Math.min(done+1,sets)} / ${sets}</span>`:''}</div>${list.map(x=>exerciseLive(x)).join('')}${(stage==='Circuit'||stage==='Isometrics')?`<button class="btn secondary full" data-act="round" data-id="${stage}">${done>=sets?'Rounds completed ✓':`Mark round ${done+1} complete`}</button>`:''}</section>`}
+function cardioLive(exercise,machine){
+  const id=exercise.id,sets=model.draft.entries[id];
+  const complete=sets.filter(set=>set.done).length;
+  const prior=exercisePrevious(exercise);
+  const instructions=exercise.id==='bikeeasy'||exercise.id===machine.id?exercise.note:'';
+  const title=exercise.id==='bikeeasy'?'Warm-up cardio':'Cardio';
+  return `<section class="exercise-live cardio-card" id="ex-${safe(id)}">
+    <h3>${title}</h3>
+    <div class="segmented cardio-machines" role="group" aria-label="Cardio machine">
+      ${Object.values(CARDIO_MACHINES).map(option=>`<button type="button" class="${option.id===machine.id?'on':''}" data-act="cardioMachine" data-id="${safe(id)}" data-machine="${option.id}" aria-pressed="${option.id===machine.id}">${option.name}</button>`).join('')}
+    </div>
+    <div class="exercise-top">
+      <button type="button" class="exercise-illustration" data-act="detail" data-id="${machine.id}" aria-label="${machine.name} guide"><img loading="lazy" class="art-contain" src="${machine.image}" alt=""></button>
+      <div class="grow"><h4>${machine.name}</h4><p>${safe(exercise.dose)} · ${complete}/${exercise.sets} completed</p></div>
+    </div>
+    ${instructions?`<p class="exercise-note">${safe(instructions)}</p>`:''}
+    ${prior?`<div class="last-wrap"><span>Last: ${dateShort(prior.s.date)}</span><button type="button" class="small-link" data-act="copy" data-id="${safe(id)}">Copy last values</button></div>`:''}
+    <div class="set-head"><span>SET</span><span>MINUTES</span><span>DONE</span></div>
+    ${sets.map((set,index)=>setMarkup({...exercise,name:machine.name},index,set)+(machine.id==='run'?treadmillFields(id,index,set):'')).join('')}
+  </section>`;
+}
+function exerciseLive(x){const machine=cardioMachineFor(model.draft,x);if(machine)return cardioLive(x,machine);let arr=model.draft.entries[x.id];if(model.draft.workout==='D')return homeExerciseCard(x);const art=exerciseArt(x);let last=previousFor(x.id);let sugg=suggestion(x);let completedCount=arr.filter(z=>z.done).length;return `<section class="exercise-live" id="ex-${x.id}"><div class="exercise-top">${art?`<button class="exercise-illustration" data-act="detail" data-id="${safe(x.id)}" aria-label="Open ${safe(x.name)} guide"><img loading="lazy" class="art-contain" src="${safe(art)}" alt="Exercise technique illustration for ${safe(x.name)}"></button>`:''}<div class="grow"><span class="exercise-tag">${x.kind==='isometric'?'ISOMETRIC':x.stage?.toUpperCase()||'STRENGTH'}</span><h3>${safe(x.name)}</h3><p>${logsBodyweight(model.draft,x)?'Reps':safe(x.dose)} · ${completedCount}/${x.sets} completed</p>${x.image||x.onlineSource?`<button class="text-btn" data-act="detail" data-id="${x.id}">Technique guide ↗</button>`:''}</div></div>${canLogBodyweight(x)?`<label class="toggle-row exercise-bodyweight"><input type="checkbox" id="bodyweight-${safe(x.id)}" data-bodyweight="${safe(x.id)}" ${logsBodyweight(model.draft,x)?'checked':''}> Bodyweight</label>`:''}${x.note?`<p class="exercise-note">${safe(x.note)}</p>`:''}${last?`<div class="last-wrap"><span>Last: ${dateShort(last.s.date)}</span><button class="small-link" data-act="copy" data-id="${x.id}">Copy last values</button></div>`:''}${sugg?`<div class="suggestion">${icon('progress')} ${safe(sugg)}</div>`:''}<div class="set-head"><span>SET</span>${logsWeight(model.draft,x)?'<span>WEIGHT</span>':''}<span>${isTimedExercise(x)?(x.timer===false?'SECONDS':'HOLD'):x.unit==='min'?'MINUTES':'REPS'}</span><span>DONE</span></div>${arr.map((z,i)=>setMarkup(x,i,z)).join('')}</section>`}
+function startSessionExerciseEdit(replacement=null){
+  if(!model.draft)return;
+  ui.sessionReplacement=replacement;
+  ui.sessionSearch='';
+  tabTo('session-exercises');
+}
+function draftCompletedSets(draft,id){
+  return (draft.entries[id]||[]).filter(set=>set.done);
+}
+function sessionExerciseResults(exercises=scanExerciseList(model.draft)){
+  const used=new Set(exercises.map(exercise=>exercise.id));
+  const available=new Map([...builderLibrary(),...scannedExerciseLibrary(),...(model.draft.retiredExercises||[])]
+    .map(exercise=>[exercise.id,exercise]));
+  const {matches}=exerciseSearch([...available.values()].filter(exercise=>!used.has(exercise.id)),ui.sessionSearch);
+  return matches.length?`<div class="exercise-list">${matches.slice(0,80).map(exercise=>`<button type="button" class="exercise-row" data-act="selectSessionExercise" data-id="${safe(exercise.id)}">
+    ${exerciseArt(exercise)?`<img src="${safe(exerciseArt(exercise))}" loading="lazy" alt="">`:''}<span class="grow"><b>${safe(programmeExerciseLabel(exercise))}</b>
+    <small>${safe(exercise.muscles.join(' · '))}</small></span>${icon('arrow')}</button>`).join('')}</div>`:'<p class="muted" role="status">No available exercises match this search.</p>';
+}
+function sessionExerciseEditor(){
+  const draft=model.draft;
+  if(!draft)return train();
+  const exercises=scanExerciseList(draft);
+  const replacement=exercises.find(exercise=>exercise.id===ui.sessionReplacement);
+  const visible=draft.workout==='D'&&!model.prefs.includeOptional?exercises.filter(exercise=>!exercise.optional):exercises;
+  const neighbors=exercise=>draft.workout==='D'?visible.filter(item=>homeStage(item)===homeStage(exercise)):visible;
+  return `<button type="button" class="back" data-page="active">← Back to workout</button>
+    <h1>Edit this workout</h1>
+    <p class="subtitle">Changes apply to this workout. Completed sets stay in your log.</p>
+    ${!replacement?`<section class="panel stack" aria-label="Current workout exercises"><h2>Current exercises</h2>
+      ${visible.length?visible.map(exercise=>`<div class="programme-exercise">
+        <span>${safe(programmeExerciseLabel(exercise))}</span>
+        <div class="programme-exercise-actions">
+          ${[-1,1].map(step=>{const group=neighbors(exercise);return `<button type="button" class="btn secondary small" data-act="moveSessionExercise" data-id="${safe(exercise.id)}" data-step="${step}" aria-label="Move ${safe(exercise.name)} ${step<0?'up':'down'}" ${group[group.indexOf(exercise)+step]?'':'disabled'}>${step<0?'↑':'↓'}</button>`;}).join('')}
+          <button type="button" class="btn secondary small" data-act="replaceSessionExercise" data-id="${safe(exercise.id)}" aria-label="Replace ${safe(programmeExerciseLabel(exercise))}">Replace</button>
+          <button type="button" class="small-link" data-act="removeSessionExercise" data-id="${safe(exercise.id)}" aria-label="Remove ${safe(programmeExerciseLabel(exercise))}">Remove</button>
+        </div></div>`).join(''):'<p class="muted">No exercises in this workout.</p>'}</section>`:''}
+    <section class="panel stack">
+      <div class="flex-between"><h2>${replacement?'Replace '+safe(programmeExerciseLabel(replacement)):'Add an exercise'}</h2>
+        ${replacement?'<button type="button" class="btn secondary small" data-act="editSessionExercises">Cancel replacement</button>':''}</div>
+      <label class="field-label" for="session-exercise-search">Search exercises</label>
+      <input class="search" type="search" id="session-exercise-search" autocomplete="off" placeholder="Search by name or muscle" value="${safe(ui.sessionSearch)}">
+      <div id="session-exercise-results">${sessionExerciseResults(exercises)}</div>
+    </section>`;
+}
+function moveSessionExercise(id,step){
+  const draft=model.draft;
+  if(!draft||![-1,1].includes(step))return;
+  const exercises=scanExerciseList(draft);
+  const current=exercises.find(exercise=>exercise.id===id);
+  if(!current)return;
+  const withinStage=draft.workout==='D'
+    ?exercises.filter(exercise=>homeStage(exercise)===homeStage(current)&&(model.prefs.includeOptional||!exercise.optional))
+    :exercises;
+  const neighbor=withinStage[withinStage.indexOf(current)+step];
+  if(!neighbor)return;
+  const from=exercises.indexOf(current),to=exercises.indexOf(neighbor);
+  [exercises[from],exercises[to]]=[exercises[to],exercises[from]];
+  draft.programmeExercises=exercises;
+  delete draft.scannedExercises;
+  save();
+  renderKeepingPosition('[data-act="moveSessionExercise"][data-id="'+CSS.escape(id)+'"]:not([disabled])');
+}
+function changeSessionExercise(removeId,exercise){
+  const draft=model.draft;
+  if(!draft)return;
+  const exercises=scanExerciseList(draft);
+  const index=exercises.findIndex(item=>item.id===removeId);
+  if(removeId&&index<0)return;
+  if(exercise&&exercises.some(item=>item.id===exercise.id)){
+    note('That exercise is already in this workout.');
+    return;
+  }
+  const removed=index<0?null:exercises[index];
+  const retired=new Map((draft.retiredExercises||[]).map(item=>[item.id,item]));
+  const kept=removed?draftCompletedSets(draft,removed.id).length:0;
+  if(removed){
+    if(hold.id===removed.id)holdStop(false);
+    if(kept){
+      retired.set(removed.id,removed);
+    }else{
+      delete draft.entries[removed.id];
+      if(draft.bodyweight)delete draft.bodyweight[removed.id];
+      if(draft.cardioMachines)delete draft.cardioMachines[removed.id];
+    }
+  }
+  const replacements=[];
+  if(exercise){
+    const original=retired.get(exercise.id)||exercise;
+    const stage=draft.workout==='D'&&removed
+      ? (HOME_STAGES.includes(removed.stage)?removed.stage:HOME_STAGES.includes(original.stage)?undefined:original.stage)
+      : original.stage;
+    const replacement={...original,stage,optional:false};
+    replacements.push(replacement);
+    retired.delete(exercise.id);
+    draft.entries[exercise.id]??=setDefaults(replacement);
+  }
+  draft.programmeExercises=exercises.slice();
+  draft.programmeExercises.splice(index<0?exercises.length:index,removed?1:0,...replacements);
+  delete draft.scannedExercises;
+  draft.retiredExercises=[...retired.values()];
+  ui.sessionReplacement=null;
+  save();
+  if(exercise){
+    startWorkout(draft.workout,exercise.id,false);
+    note(removed?'Exercise replaced for this workout.':'Exercise added to this workout.');
+  }else{
+    renderKeepingPosition('.back');
+    note(kept?'Exercise removed. Its completed sets are kept.':'Exercise removed from this workout.');
+  }
+}
+function chooseSessionExercise(exercise){
+  if(exercise)changeSessionExercise(ui.sessionReplacement,exercise);
+}
+
+function active(){if(!model.draft)return train();let w=workoutForDraft(model.draft),done=totalSets(model.draft),all=Object.values(model.draft.entries).reduce((n,sets)=>n+sets.length,0)-(model.draft.retiredExercises||[]).reduce((n,exercise)=>n+(model.draft.entries[exercise.id]||[]).filter(set=>!set.done).length,0);return `<button class="back" data-page="home">‹ Home</button><h1>Train</h1><div class="sticky-workout"><div><span class="kicker">ACTIVE WORKOUT</span><h2>${safe(w.name)} · ${safe(w.focus)}</h2><small>${done} of ${all} sets completed · Entries save as you type</small></div><div class="workout-edit-actions"><button type="button" class="btn secondary small" data-act="editSessionExercises">Edit exercises</button><button class="btn secondary small" data-act="pauseWorkout">Exit</button></div></div>${w.id==='D'?`<div class="info">Follow each stage in order. Timers record your actual hold duration. The optional moves can be enabled in Settings.</div>${HOME_STAGES.map(stage=>stageGroup(w,stage)).join('')}${w.exercises.filter(x=>homeStage(x)==='Added exercises').concat(scanAdditions(model.draft,w)).map(exerciseLive).join('')}`:scanExerciseList(model.draft).map(x=>exerciseLive(x)).join('')}<div class="panel stack"><label class="field-label" for="session-notes">Session notes (optional)</label><textarea id="session-notes" rows="2" placeholder="How did the workout feel?">${safe(model.draft.notes||'')}</textarea><div class="action-row"><button class="btn secondary" data-act="discard">Discard draft</button><button class="btn primary" data-act="finish">Finish & save workout</button></div></div>`}
+function finish(){if(!model.draft)return;let count=totalSets(model.draft);if(count===0){note('Complete at least one set before saving.');return}if(!confirm(`Save ${getWorkout(model.draft.workout).name} with ${count} completed sets?`))return;const {programmeExercises,cardioMachines,retiredExercises,...draft}=model.draft;const exercises=[...scanExerciseList(model.draft),...(retiredExercises||[])];let s={...draft,...workoutEntries(model.draft,exercises),id:'v2-'+now()+'-'+Math.random().toString(36).slice(2,7),date:now(),legacy:false,workoutName:getWorkout(model.draft.workout).name};model.sessions.push(s);if(s.customMode==='add'&&!model.prefs.rotationAddons.some(a=>a.id===s.workout)){model.prefs.rotationAddons.push({id:s.workout,after:s.addonAfter||'D'})}model.draft=null;model.prefs.manualNext=null;save();restStop();holdStop(false);tabTo('history');note('Workout saved. Your next session has updated.');}
+function guide(){return offlineGuide();}
+function detail(){return fullExerciseGuide();}
+function history(){let list=sessionsSorted();return `<div class="kicker">YOUR RECORD</div><h1>Training history</h1><p class="subtitle">Your original four-gym-day sessions remain archived alongside the new programme.</p><div class="panel">${list.length?list.map(s=>`<button class="history-row" data-act="historyDetail" data-id="${safe(s.id)}"><span><b>${safe((s.workoutName||getWorkout(s.workout).name))} ${s.legacy?'<span class="archive-tag">Original programme</span>':''}</b><small>${dateShort(s.date)} · ${totalSets(s)} completed sets</small></span>${icon('arrow')}</button>`).join(''):'<div class="empty">No completed workouts yet.</div>'}</div>`}
+function historyDetail(){let s=model.sessions.find(x=>x.id===ui.historyId);if(!s)return history();return `<button class="back" data-page="history">← History</button><div class="kicker">COMPLETED SESSION</div><h1>${safe((s.workoutName||getWorkout(s.workout).name))}</h1><p class="subtitle">${dateLong(s.date)} · ${totalSets(s)} sets ${s.legacy?'· Original programme':''}</p><div class="panel">${Object.entries(s.entries||{}).map(([id,arr])=>{let z=arr.filter(x=>x.done);if(!z.length)return '';return `<div class="history-ex"><b>${safe(exerciseLabel(id,s))}</b>${z.map((x,i)=>`<small>Set ${i+1}: ${recordedSet(s,id,x)}</small>`).join('')}</div>`}).join('')}${s.notes?`<p class="note-text">${safe(s.notes)}</p>`:''}</div><button class="btn danger" data-act="deleteHistory" data-id="${safe(s.id)}">Delete this workout</button>`}
+const progressMetrics=[
+  {id:'weight',label:'Heaviest set',unit:'kg'},
+  {id:'reps',label:'Total reps',unit:'reps'},
+  {id:'seconds',label:'Longest timed set',unit:'sec'},
+  {id:'minutes',label:'Total duration',unit:'min'},
+];
+function positiveNumber(value){
+  const number=Number(value);
+  return Number.isFinite(number)&&number>0?number:0;
+}
+function exerciseHistory(){
+  const exercises=new Map();
+  const sessions=model.sessions.map(session=>({
+    session,
+    date:session.date?(Number.isFinite(Number(session.date))?Number(session.date):Date.parse(session.date)):NaN,
+  })).filter(record=>Number.isFinite(record.date)).sort((a,b)=>b.date-a.date);
+  for(const {session,date} of sessions){
+    for(const [id,sets] of Object.entries(session.entries||{})){
+      if(!Array.isArray(sets))continue;
+      const completed=sets.filter(set=>set?.done);
+      if(!completed.length)continue;
+      const snapshot=session.exerciseSnapshots?.find(exercise=>exercise.id===id);
+      const exercise=byId(id);
+      if(!exercises.has(id))exercises.set(id,{id,name:snapshot?.name||exercise?.name||id,workouts:[]});
+      const unit=snapshot?.unit||exercise?.unit;
+      const values={weight:0,reps:0,seconds:0,minutes:0};
+      for(const set of completed){
+        if(!session.bodyweight?.[id])values.weight=Math.max(values.weight,positiveNumber(set.weight));
+        if(unit==='min'){
+          values.minutes+=positiveNumber(set.reps)||positiveNumber(set.seconds)/60;
+        }else{
+          values.reps+=positiveNumber(set.reps);
+          values.seconds=Math.max(values.seconds,positiveNumber(set.seconds));
+        }
+      }
+      exercises.get(id).workouts.push({date,values});
+    }
+  }
+  return [...exercises.values()];
+}
+const displayProgressValue=value=>Number(value.toFixed(2)).toLocaleString('en-GB');
+function exerciseProgressChart(points,metric){
+  const first=points[0].date,last=points.at(-1).date,span=last-first;
+  const min=Math.min(...points.map(point=>point.value)),max=Math.max(...points.map(point=>point.value));
+  const padding=(max-min||max)*0.12;
+  const low=Math.max(0,min-padding),high=max+padding;
+  const x=date=>span?50+(date-first)/span*280:190;
+  const y=value=>148-(value-low)/(high-low)*123;
+  const ticks=[high,(high+low)/2,low];
+  const guides=ticks.map(value=>`<line x1="50" x2="330" y1="${y(value)}" y2="${y(value)}" stroke="currentColor" opacity=".18"/>
+    <text x="44" y="${y(value)+4}" text-anchor="end">${safe(displayProgressValue(value))}</text>`).join('');
+  const locations=points.map(point=>`${x(point.date)},${y(point.value)}`).join(' ');
+  const dateLabels=span?`<text x="50" y="172">${dateShort(first)}</text><text x="330" y="172" text-anchor="end">${dateShort(last)}</text>`
+    :`<text x="190" y="172" text-anchor="middle">${dateShort(first)}</text>`;
+  return `<svg viewBox="0 0 350 182" class="exercise-progress-chart" role="img" aria-label="${metric.label} over time in ${metric.unit}">
+    <text x="50" y="13">${metric.unit}</text>${guides}
+    ${points.length>1?`<polyline fill="none" stroke="var(--accent)" stroke-width="2" points="${locations}"/>`:''}
+    ${points.map(point=>`<circle cx="${x(point.date)}" cy="${y(point.value)}" r="3.5" fill="var(--accent)">
+      <title>${dateShort(point.date)} · ${safe(displayProgressValue(point.value))} ${metric.unit}</title>
+    </circle>`).join('')}${dateLabels}
+  </svg>`;
+}
+function exerciseProgress(){
+  const logged=exerciseHistory();
+  if(!logged.length)return '<section class="panel"><h2>Exercise progress</h2><p class="muted">Finish a workout with a completed set to see your first exercise here.</p></section>';
+  const exercise=logged.find(item=>item.id===ui.progressId)||logged[0];
+  const metrics=progressMetrics.filter(metric=>exercise.workouts.some(workout=>workout.values[metric.id]>0));
+  const metric=metrics.find(item=>item.id===ui.progressMetric)||metrics[0];
+  const points=metric?exercise.workouts.map(workout=>({date:workout.date,value:workout.values[metric.id]})).filter(point=>point.value>0).reverse():[];
+  const options=[...logged].sort((a,b)=>a.name.localeCompare(b.name));
+  const picker=`<label class="field-label" for="progress-exercise">Exercise</label>
+    <select id="progress-exercise">${options.map(item=>`<option value="${safe(item.id)}" ${item.id===exercise.id?'selected':''}>${safe(item.name)}</option>`).join('')}</select>`;
+  return `<section class="panel stack" aria-label="Exercise progress">${picker}
+    ${metrics.length>1?`<div class="period-buttons progress-metrics" role="group" aria-label="Chart metric">${metrics.map(item=>`<button type="button" class="period-button ${item===metric?'on':''}" data-act="progressMetric" data-metric="${item.id}" aria-pressed="${item===metric}">${item.label}</button>`).join('')}</div>`:''}
+    ${metric?`<h2>${metric.label}</h2>
+      <p class="tiny muted">One point per workout with a recorded value. The horizontal scale follows workout dates.</p>
+      ${exerciseProgressChart(points,metric)}
+      <div class="summary-grid stats-two">
+        <div class="mini-stat"><span>Latest</span><strong>${displayProgressValue(points.at(-1).value)} ${metric.unit}</strong><small>${dateShort(points.at(-1).date)}</small></div>
+        <div class="mini-stat"><span>Best</span><strong>${displayProgressValue(Math.max(...points.map(point=>point.value)))} ${metric.unit}</strong><small>${points.length} recorded workouts</small></div>
+      </div>
+      <details class="exercise-progress-values"><summary>Show workout values</summary>
+        <table><thead><tr><th scope="col">Workout date</th><th scope="col">${metric.label}</th></tr></thead><tbody>
+        ${points.slice().reverse().map(point=>`<tr><td>${dateShort(point.date)}</td><td>${displayProgressValue(point.value)} ${metric.unit}</td></tr>`).join('')}
+        </tbody></table>
+      </details>`:'<p class="muted">This exercise has completed sets. Enter reps, weight or time in your next workout to start its chart.</p>'}
+  </section>`;
+}
+function progress(){
+  return `<h1>Progress</h1>${exerciseProgress()}${progressOverview()}`;
+}
+
+function progressOverview(){
+  const tab=ui.progressOverview;
+  const buttons=`<div id="progress-overview" class="section-title"><h2>Training overview</h2></div>
+    <div class="progress-view-grid" role="group" aria-label="Training overview">
+      ${[['muscles','Muscle groups'],['records','Personal records'],['mobility','Mobility']].map(([id,label])=>`
+        <button type="button" data-act="progressOverview" data-tab="${id}" aria-expanded="${tab===id}" class="progress-view-button ${tab===id?'on':''}">${label}</button>`).join('')}
+    </div>`;
+  if(!tab)return buttons;
+  let days=ui.statPeriod,cut=now()-days*86400000,volume={},best={},holds={};for(let session of model.sessions)for(let [id,arr] of Object.entries(session.entries||{})){let x=byId(id);if(!x)continue;for(let z of arr.filter(z=>z.done)){let kg=session.bodyweight?.[id]?0:Number(z.weight);if(kg>0&&(!best[id]||kg>best[id].weight))best[id]={weight:kg,reps:Number(z.reps)||0,date:session.date};if(Number(z.seconds)>0)holds[id]=Math.max(holds[id]||0,Number(z.seconds));if(session.date>=cut&&x.unit!=='min'&&!['warmup','cardio'].includes(x.stage)&&!['stretch','mobility'].includes(x.kind))x.muscles.forEach((m,i)=>volume[m]=(volume[m]||0)+(i?0.5:1));}}
+  const pr=Object.entries(best).sort((a,b)=>b[1].date-a[1].date).slice(0,15);
+  return `${buttons}${tab==='muscles'?`<div class="panel stack"><div class="flex-between"><h2>Muscle-group training</h2><div class="period-buttons" role="group" aria-label="Training period">${[7,28,84].map(n=>`<button type="button" class="period-button ${n===days?'on':''}" data-act="progressPeriod" data-days="${n}" aria-pressed="${n===days}">${n}d</button>`).join('')}</div></div><p class="tiny muted">Completed set exposure; secondary muscles count 0.5. This does not directly measure muscle growth.</p>${Object.keys(volume).length?Object.entries(volume).sort((a,b)=>b[1]-a[1]).map(([m,v])=>`<div class="muscle-meter"><div class="flex-between"><span>${safe(m)}</span><b>${v.toFixed(v%1?1:0)} sets</b></div><div class="meter"><i style="width:${Math.min(100,v/Math.max(1,...Object.values(volume))*100)}%"></i></div></div>`).join(''):'<div class="empty">Complete strength workouts to see muscle-group volume.</div>'}</div>`:''}${tab==='records'?`<div class="panel stack"><h2>Personal records</h2>${pr.length?pr.map(([id,p])=>`<div class="stat-row"><span>${safe(exerciseLabel(id))}</span><b>${p.weight} kg</b></div>`).join(''):'<div class="empty">Record completed sets to see personal bests.</div>'}<h3>Timed holds</h3>${Object.keys(holds).length?Object.entries(holds).sort((a,b)=>b[1]-a[1]).map(([id,v])=>`<div class="stat-row"><span>${safe(exerciseLabel(id))}</span><b>${v} sec</b></div>`).join(''):'<p class="tiny muted">Your isometric records will appear here.</p>'}</div>`:''}${tab==='mobility'?`<div class="panel stack"><h2>Mobility assessments</h2><p class="tiny muted">Use the same test position each time. Record your comfortable range without forcing movement.</p><div class="mobility-grid"><label>Knee-to-wall left (cm)<input type="text" inputmode="decimal" id="ankle-left" placeholder="e.g. 8.5"></label><label>Knee-to-wall right (cm)<input type="text" inputmode="decimal" id="ankle-right" placeholder="e.g. 9"></label><label>90/90 hip control (1–5)<select id="hip-quality">${[1,2,3,4,5].map(n=>`<option value="${n}">${n}</option>`).join('')}</select></label><label>Overhead reach (1–5)<select id="shoulder-quality">${[1,2,3,4,5].map(n=>`<option value="${n}">${n}</option>`).join('')}</select></label></div><button class="btn primary full" data-act="saveAssessment">Save mobility assessment</button>${model.assessments.length?`<h3>Previous assessments</h3>${model.assessments.slice().reverse().map(a=>`<div class="history-row"><span><b>${dateShort(a.date)}</b><small>Ankle L ${a.left} cm · R ${a.right} cm · Hips ${a.hip}/5 · Shoulders ${a.shoulder}/5</small></span></div>`).join('')}`:'<p class="tiny muted">No assessments recorded yet.</p>'}</div>`:''}`;}
+function settings(){return `<div class="kicker">MAKE IT YOURS</div><h1>Settings</h1><p class="subtitle">A personal, offline-first tracker. All workout history is saved on this device.</p><div class="panel stack"><h2>Training profile</h2><button type="button" class="btn secondary" data-act="profileOpen">${model.profile?'Edit training profile':'Set up training profile'}</button></div><div class="panel stack"><h2>Appearance</h2><div class="pick-grid three">${['light','dark','system'].map(t=>`<button class="pick ${model.prefs.theme===t?'active':''}" data-theme="${t}"><b>${t==='system'?'Auto':t[0].toUpperCase()+t.slice(1)}</b><small>${t==='system'?'Phone setting':t==='dark'?'Dark palette':'Light palette'}</small></button>`).join('')}</div><h3>Background colour theme</h3><p class="tiny muted">Choose independently of Light / Dark / System.</p><div class="palette-list">${[['ocean','#2b887f'],['plum','#9368b1'],['sand','#c58d54'],['forest','#408d64'],['slate','#62799c']].map(([name,hex])=>`<button data-color="${name}" class="palette ${model.prefs.color===name?'selected':''}" style="--swatch:${hex}"><span></span>${name}</button>`).join('')}</div></div><div class="panel stack"><h2>Training preferences</h2><label class="field-label" for="rest-select">Full rest days between workouts</label><select id="rest-select" data-pref="restDays">${[1,2,3].map(n=>`<option value="${n}" ${model.prefs.restDays==n?'selected':''}>${n} day${n>1?'s':''}</option>`).join('')}</select><label class="field-label" for="rest-timer">Rest timer after each gym set</label><select id="rest-timer" data-pref="restSeconds">${[0,60,90,120,180].map(n=>`<option value="${n}" ${model.prefs.restSeconds==n?'selected':''}>${n?n+' seconds':'Off'}</option>`).join('')}</select><label class="field-label">Preparation countdown</label><select data-pref="prepSeconds">${[0,3,5,10].map(n=>`<option value="${n}" ${model.prefs.prepSeconds==n?'selected':''}>${n?n+' seconds':'Off'}</option>`).join('')}</select><label class="field-label">Timer sound level</label><select id="volume-select">${['soft','normal','loud'].map(n=>`<option value="${n}" ${model.prefs.volume===n?'selected':''}>${n}</option>`).join('')}</select><label class="toggle-row"><input type="checkbox" id="sound-enabled" ${model.prefs.sound?'checked':''}> Sound alerts</label><button class="btn secondary small" data-act="testSound">Test alert sound</button><label class="toggle-row"><input type="checkbox" id="show-optional" ${model.prefs.includeOptional?'checked':''}> Show optional Home D progressions</label></div><div class="panel stack"><h2>Backup and restore</h2><p class="tiny muted">Your workout data is private to this device and website storage. Before removing the Home Screen app or changing devices, download a backup. A Netlify update at the same address should not erase records, but a backup is essential.</p><button class="btn primary full" data-act="backup">Download JSON backup</button><button class="btn secondary full" data-act="csv">Export all workouts to CSV</button><label class="file-label">Restore a saved backup <input type="file" id="import-file" accept=".json,application/json"></label><p class="tiny muted">Restoring replaces the current v2 record after confirmation. Original v1 storage is retained separately on this device.</p></div><div class="panel stack"><h2>Storage and updates</h2><div class="stat-row"><span>Completed workouts</span><b>${model.sessions.length}</b></div><div class="stat-row"><span>Original sessions preserved</span><b>${model.sessions.filter(s=>s.legacy).length}</b></div><div class="stat-row"><span>Storage</span><b>${db?'IndexedDB + backup':'Local fallback'}</b></div><button class="btn secondary full" data-act="checkUpdate">Check for app updates</button><p class="tiny muted">Version 3.3.5 · Includes your cropped Home D illustrations and touch-friendly Progress controls.</p></div>`}
+function page(){return ui.page==='home'?home():ui.page==='profile'?profilePage():ui.page==='ai'?(profileFormState?'<button class="back" data-act="profileResume">← Back to training profile</button>':'')+(window.MyStrengthAI?.page?.()||'<div class="panel">AI Machine Guide is unavailable. Reload the app to try again.</div>'):ui.page==='train'?train():ui.page==='schedule'?schedule():ui.page==='workout'?openWorkout():ui.page==='active'?active():ui.page==='session-exercises'?sessionExerciseEditor():ui.page==='guide'?guide():ui.page==='detail'?detail():ui.page==='progress'?progress():ui.page==='custom'?customBuilder():ui.page==='calendar'?monthCalendar():ui.page==='history'?history():ui.page==='historyDetail'?historyDetail():settings()}
+function header(){return `<header class="topbar"><button class="brand" data-page="home"><span class="brand-icon"><img src="icon-192.png?v=3.4.0" width="40" height="40" alt=""></span><span><b>my strength<span class="dot">.</span></b><small>TRAIN WITH INTENTION</small></span></button><div class="top-actions"><button class="icon-btn" data-act="themeToggle" aria-label="Toggle light and dark mode">${icon(document.documentElement.dataset.theme==='dark'?'sun':'moon')}</button><span class="v-tag">v${VERSION}</span></div></header>`}
+const tabs=[['home','Home'],['guide','Guide'],['ai','AI Scan'],['calendar','Calendar'],['progress','Progress'],['settings','Settings']];
+function nav(){
+  const current=ui.page==='detail'
+    ? (ui.from==='active'||ui.from==='workout'?'home':'guide')
+    : ['train','workout','active','session-exercises','schedule','custom','history','historyDetail'].includes(ui.page)?'home'
+    : ui.page==='profile'?'home':ui.page;
+  return `<nav class="bottom-nav" aria-label="Main navigation">${tabs.map(([id,label])=>`
+    <button class="${current===id?'selected':''}" ${current===id?'aria-current="page"':''} data-page="${id}">${icon(id)}<span>${label}</span></button>`).join('')}</nav>`;
+}
+
+function renderKeepingPosition(selector){
+  const scroll=window.scrollY;
+  render();
+  $(selector)?.focus({preventScroll:true});
+  window.scrollTo(0,scroll);
+}
+function render(){if(!$('#app'))return;themeApply();$('#app').innerHTML=`${header()}<main class="container">${page()}</main>${nav()}<div class="toast-holder"></div><div id="timer-dock" class="timer-dock" style="display:none"></div>`;updateTimerDock();if(ui.page==='ai')window.MyStrengthAI?.mounted?.();if(ui.page==='profile')mountTrainingProfile()}
+function restStop(){rest={end:0,remaining:0,running:false,label:''};updateTimerDock()}
+function restStart(){const s=Number(model.prefs.restSeconds);if(!s)return;audioUnlock();timerLast.rest=null;rest={end:now()+s*1000,remaining:s,running:true,label:'Rest between sets'};updateTimerDock()}
+const HOME_COACHING={
+  catcow:[['Start on hands and knees.','Breathe out and slowly round your back.','Breathe in and gently lift your chest and tailbone.'],'Keep the movement smooth and comfortable.'],
+  greatstretch:[['Step one foot outside the hand on that side.','Lower the back knee if needed and rotate your chest toward the front leg.','Reach the arm up, then return and switch sides.'],'Keep the supporting arm steady.'],
+  hip9090:[['Sit with both knees bent and feet wider than your hips.','Lower both knees toward one side to form two right angles.','Bring the knees up and repeat to the other side.'],'Use your hands behind you for balance.'],
+  shouldercircles:[['Stand tall and let your arms relax.','Make slow circles through a comfortable range.','Reverse direction and repeat.'],'Keep your ribs relaxed.'],
+  anklerocks:[['Face a wall and place one foot in front.','Drive that knee gently toward the wall over your toes.','Pause with your heel down, then return and repeat.'],'Move your foot closer if the heel lifts.'],
+  bodysquat:[['Stand with feet around shoulder width.','Bend your hips and knees and take about three seconds to lower.','Press through your feet to return to standing.'],'Keep your knees tracking in line with your toes.'],
+  homepushups:[['Set your hands slightly wider than your shoulders and brace.','Lower your chest by bending your elbows.','Press back up while keeping your body in one long line.'],'Use a sturdy raised surface or your knees to make it easier.'],
+  homelunge:[['Stand tall with feet hip-width apart.','Step back and bend both knees to lower.','Drive through the front foot to stand, then switch legs.'],'Step far enough back to keep your front heel down.'],
+  homebridge:[['Lie on your back with one foot planted and the other leg lifted.','Press through your planted foot to raise your hips.','Lower slowly, then repeat on the other side.'],'Keep your hips level.'],
+  birddog:[['Start on hands and knees with your back neutral.','Extend the opposite arm and leg, and pause briefly.','Return slowly and switch sides.'],'Reach long while keeping your pelvis still.'],
+  wallsit:[['Rest your back against a wall and step your feet forward.','Slide until your knees are comfortably bent.','Hold and breathe, then press through your feet to stand.'],'Stay higher on the wall if your knees feel strained.'],
+  homeplank:[['Set your elbows under your shoulders.','Lift your hips and brace to form a long line.','Breathe evenly throughout the hold, then lower.'],'Use your knees if you cannot maintain the position.'],
+  homesideplank:[['Lie on your side with your elbow under your shoulder.','Lift your hips so your head, ribs and hips line up.','Hold while breathing, then repeat on the other side.'],'Bend your bottom knee to shorten the lever.'],
+  bridgehold:[['Lie on your back with knees bent and feet flat.','Press through both heels and raise your hips.','Hold with your ribs relaxed, then lower slowly.'],'Lift only as high as you can without arching your back.'],
+  hipflex:[['Kneel on one knee with the other foot flat in front.','Tuck your pelvis gently and shift forward a little.','Hold, breathe normally and switch sides.'],'Keep your torso upright and avoid arching.'],
+  figurefour:[['Lie on your back with knees bent.','Cross one ankle over the opposite thigh and draw that thigh toward you.','Hold, then release and repeat on the other side.'],'Use a gentle stretch. The illustration may show the pigeon variation.'],
+  hamstretch:[['Sit with one leg extended and the other leg bent comfortably.','Hinge forward at the hips toward the extended leg.','Hold and breathe, then switch legs.'],'Keep your back long and avoid bouncing.'],
+  doorchest:[['Place one forearm against a doorway.','Step slightly forward and turn your chest away from that arm.','Hold gently, then repeat on the other side.'],'Lower your elbow if your shoulder feels uncomfortable.'],
+  childpose:[['Kneel with your knees comfortably apart.','Sit your hips toward your heels and reach your arms forward.','Rest and breathe slowly for the hold.'],'Put a cushion under your hips or forehead for support.'],
+  homebulgarian:[['Stand in front of a sturdy seat and rest one foot behind you on it.','Bend the front knee and lower your back knee.','Push through the front foot to stand, then switch sides.'],'Use a wall for balance if needed.'],
+  homebear:[['Start on hands and knees and lift your knees slightly.','Move an opposite hand and foot forward together.','Alternate sides, keeping the steps short and controlled.'],'Keep your hips low and your back steady.'],
+  hollow:[['Lie on your back and press your lower back gently into the floor.','Lift your shoulders and either bend or extend your legs.','Hold with even breaths, then lower slowly.'],'Tuck your knees closer if your lower back lifts.'],
+  superman:[['Lie face down with your arms reaching forward.','Lift your chest, arms and legs slightly.','Hold gently, breathing, then lower under control.'],'A small lift is enough.'],
+  pigeon:[['Bring one bent knee forward from hands and knees.','Extend the other leg back and lower your hips as far as comfortable.','Breathe through the hold, then change sides.'],'Try a lying figure-four if you feel pressure at the front knee.'],
+};
+
+function timerTarget(exercise,set){
+  return Math.max(1,Math.trunc(Number(exercise.lo)||Number(set.targetSeconds)||Number(set.seconds)||30));
+}
+function twoSidedHold(exercise){
+  return ['homesideplank','sideplank','hipflex','figurefour','hamstretch','doorchest','pigeon'].includes(exercise.id)
+    ||/per side|each side|both sides|switch sides|other side/i.test(exercise.note||'');
+}
+function finalPushBadge(extra){
+  return extra>0?` <span class="final-push-badge">+${extra} s final push</span>`:'';
+}
+function completedHold(entry,exercise){
+  const target=entry.targetSeconds||timerTarget(exercise,entry);
+  return `<div class="held-result"><strong>${exercise.kind==='stretch'?'Stretched':'Held'} ${safe(entry.seconds)} s</strong>
+    ${finalPushBadge(Number(entry.seconds)-target)}<small>Target: ${target} s</small></div>`;
+}
+function homeCoachingArt(exercise){
+  return HOME_COACHING[exercise.id]?(exercise.image||exerciseArt(exercise)):exerciseArt(exercise);
+}
+function homeExerciseCard(exercise){
+  const entries=model.draft.entries[exercise.id]||[];
+  const done=entries.filter(entry=>entry.done);
+  const timed=isTimedExercise(exercise), complete=entries.length>0&&done.length===entries.length;
+  const art=homeCoachingArt(exercise);
+  const source=catalogueMatch(exercise);
+  const [steps,tip]=HOME_COACHING[exercise.id]||[
+    source?.instructions?.slice(0,3)||[],exercise.note||'Move slowly through a comfortable range.'
+  ];
+  const round=entries.findIndex(entry=>!entry.done)+1;
+  const roundResults=entries.map((entry,index)=>{
+    if(!entry.done)return '';
+    const seconds=Number(entry.seconds), extra=seconds-(entry.targetSeconds||timerTarget(exercise,entry));
+    return timed&&seconds?`R${index+1} ✓ ${seconds} s${extra>0?` (+${extra})`:''}`:`R${index+1} ✓`;
+  }).filter(Boolean);
+  if(complete){
+    const best=Math.max(...done.map(entry=>Number(entry.seconds)||0));
+    return `<section class="exercise-live home-exercise home-exercise-complete" id="ex-${safe(exercise.id)}">
+      <div class="flex-between"><h3>${safe(exercise.name)}</h3><strong>✓ Exercise complete</strong></div>
+      ${timed&&best?`<p>Best time: ${best} s</p>`:''}
+      <p class="tiny">${roundResults.join(' · ')}</p>
+      ${timed?done.filter(entry=>entry.seconds).map(entry=>completedHold(entry,exercise)).join(''):''}
+      <details><summary>Edit recorded sets</summary>
+        ${entries.map((entry,index)=>setMarkup(exercise,index,entry)).join('')}
+      </details></section>`;
+  }
+  return `<section class="exercise-live home-exercise" id="ex-${safe(exercise.id)}">
+    <h3>${safe(exercise.name)}</h3>${art?`<button type="button" class="home-exercise-art" data-act="showHomeArt"
+        data-id="${safe(exercise.id)}" aria-label="Enlarge ${safe(exercise.name)} illustration">
+        <img class="art-contain" src="${safe(art)}" alt="Illustration of ${safe(exercise.name)}" loading="lazy">
+        <span>Enlarge illustration</span></button>`:''}
+    ${exercise.muscles.length?`<p><b>Muscles worked</b> · ${safe(exercise.muscles.join(', '))}</p>`:''}
+    ${steps.length?`<ol>${steps.map(step=>`<li>${safe(step)}</li>`).join('')}</ol>`:''}
+    <p><b>Tip</b> · ${safe(tip)}</p>
+    ${timed&&entries.length>1?`<h4>Round ${round} of ${entries.length}</h4>`:''}
+    ${roundResults.length?`<p>Done so far: ${roundResults.join(' · ')}</p>`:''}
+    ${entries.map((entry,index)=>`${timed&&entry.done&&entry.seconds?completedHold(entry,exercise):''}
+       ${setMarkup(exercise,index,entry)}`).join('')}
+    </section>`;
+}
+
+const FINAL_PUSH_LIMIT=180;
+const FINAL_PUSH_GRACE=3000;
+function currentHoldElapsed(){
+  return hold.elapsed+(hold.running?Math.max(0,now()-hold.started):0);
+}
+function holdStop(record){
+  if(record){holdDone();return;}
+  hold={id:null,running:false};
+  updateTimerDock();
+}
+function startHoldSide(prev){
+  const prep=Math.max(0,Number(model.prefs.prepSeconds)||0);
+  hold={...prev,phase:prep?'prep':'hold',started:now(),elapsed:0,running:true,
+    prepDuration:prep*1000,lastTone:null};
+  if(!prep)beep('start');
+  updateTimerDock();
+}
+function holdStart(id,index){
+  const exercise=byId(id),set=model.draft?.entries?.[id]?.[index];
+  if(!exercise||!set||set.done)return;
+  audioUnlock();
+  startHoldSide({id,index,draft:model.draft,target:timerTarget(exercise,set),
+    sides:twoSidedHold(exercise)?2:1,sideTimes:[]});
+}
+function holdPause(){
+  if(!hold.id||hold.phase==='between')return;
+  if(hold.running)hold.elapsed=currentHoldElapsed();
+  else hold.started=now();
+  hold.running=!hold.running;
+  updateTimerDock();
+}
+function holdDone(useTarget=false,automatic=false){
+  if(!hold.id)return;
+  if(hold.phase==='between'){startHoldSide(hold);return;}
+  if(hold.phase==='prep'){holdStop(false);return;}
+  const elapsed=currentHoldElapsed(), targetMs=hold.target*1000;
+  const capped=Math.min(hold.target+FINAL_PUSH_LIMIT,Math.max(1,Math.floor(elapsed/1000)));
+  const duration=elapsed>=targetMs&&(useTarget||elapsed-targetMs<=FINAL_PUSH_GRACE)?hold.target:capped;
+  const times=[...hold.sideTimes,duration];
+  if(times.length<hold.sides){
+    if(automatic){
+      hold={...hold,phase:'between',sideTimes:times,running:false};
+      updateTimerDock();
+    }else startHoldSide({...hold,sideTimes:times});
+    return;
+  }
+  const {id,index,draft,target}=hold;
+  holdStop(false);
+  if(model.draft!==draft)return;
+  const entry=draft.entries?.[id]?.[index];
+  if(!entry)return;
+  entry.seconds=String(Math.min(...times));
+  entry.targetSeconds=target;
+  entry.done=true;
+  if(times.length>1)entry.sideSeconds=times;
+  save();
+  if(ui.page==='active')renderKeepingPosition('#ex-'+CSS.escape(id)+' h3');
+  else if(ui.page==='home'||ui.page==='train')render();
+  updateTimerDock();
+}
+function tickHold(){
+  if(!hold.id||!hold.running)return;
+  if(model.draft!==hold.draft){holdStop(false);return;}
+  const elapsed=currentHoldElapsed();
+  if(hold.phase==='prep'){
+    if(elapsed>=hold.prepDuration){
+      hold={...hold,phase:'hold',elapsed:elapsed-hold.prepDuration,started:now(),lastTone:null};
+      beep('start');
+    }
+    updateTimerDock();
+    return;
+  }
+  const extra=Math.floor(elapsed/1000)-hold.target;
+  if(extra>=FINAL_PUSH_LIMIT){
+    holdDone(false,true);
+    return;
+  }
+  if(extra>=0){
+    const tone=Math.floor(extra/10);
+    if(tone!==hold.lastTone){
+      hold.lastTone=tone;
+      beep('softPush');
+    }
+  }
+  updateTimerDock();
+}
+function fmtTime(v){const n=Math.max(0,Math.ceil(v));return `${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`;}
+function holdDockContent(){
+  const elapsed=currentHoldElapsed(), seconds=Math.floor(elapsed/1000);
+  const extra=seconds-hold.target, between=hold.phase==='between', prepping=hold.phase==='prep';
+  const finalPush=hold.phase==='hold'&&extra>=0;
+  const side=hold.sides===2?`Side ${Math.min(hold.sideTimes.length+1,hold.sides)} of 2 · `:'';
+  const label=between?'Switch sides':prepping?'Get ready':!hold.running?'Paused':finalPush?'Final push':'Time remaining';
+  const value=between?'Ready':prepping?String(Math.max(0,Math.ceil((hold.prepDuration-elapsed)/1000))):finalPush?`+${extra} s`:fmtTime(hold.target-seconds);
+  const next=hold.sides>hold.sideTimes.length+1||between;
+  const doneLabel=next?'Next side':prepping?'Cancel':finalPush?`Finish at ${hold.target} s`:'Finish hold';
+  const doneControl=finalPush&&!next?'holdTarget':'holdDone';
+  return `<span class="grow"><b>${safe(byId(hold.id)?.name||'Hold timer')}</b><small>${side}${label}</small></span>
+    <strong class="hold-clock">${value}</strong><div class="hold-controls">
+      ${!between?`<button data-act="holdPause" aria-label="${hold.running?'Pause timer':'Resume timer'}">${icon(hold.running?'pause':'play')}</button>`:''}
+      <button data-act="${doneControl}" class="timer-finish">${doneLabel}</button>
+      ${finalPush?`<button data-act="${next?'holdTarget':'holdDone'}" class="timer-finish">${next?`Finish at ${hold.target} s`:`Finish final push · ${seconds} s`}</button>`:''}
+    </div>`;
+}
+function updateTimerDock(){
+  const box=$('#timer-dock');
+  if(!box)return;
+  const content=hold.id?holdDockContent():rest.remaining>0?`<span class="grow"><b>Rest timer</b>
+    <small>${rest.running?'Next set soon':'Paused'}</small></span><strong>${fmtTime(rest.remaining)}</strong>
+    <button data-act="restPause" aria-label="${rest.running?'Pause rest timer':'Resume rest timer'}">${icon(rest.running?'pause':'play')}</button>
+    <button data-act="restSkip">Skip</button>`:'';
+  box.style.display=content?'flex':'none';
+  if(box._content!==content){box._content=content;box.innerHTML=content;}
+}
+
+function tick(id,i){const z=model.draft?.entries?.[id]?.[i];if(!z)return;const exercise=byId(id);if(!z.done&&isTimedExercise(exercise)&&!Number(z.seconds)){note('Enter a duration or use the timer first.');return;}z.done=!z.done;if(hold.id===id&&hold.index===i)holdStop(false);if(z.done&&exercise&&(exercise.unit==='kg'||canLogBodyweight(exercise)))restStart();save();if(model.draft.workout==='D'){renderKeepingPosition('#ex-'+CSS.escape(id)+' h3');return;}let parent=document.getElementById('ex-'+id);if(parent){let row=parent.querySelectorAll('.set-row')[i];row?.classList.toggle('completed',z.done);let b=row?.querySelector('.set-check');b?.classList.toggle('checked',z.done);if(b)b.setAttribute('aria-label',(z.done?'Undo':'Complete')+' set '+(i+1));let count=parent.querySelector('.exercise-top p');if(count)count.textContent=`${logsBodyweight(model.draft,exercise)?'Reps':exercise.dose} · ${model.draft.entries[id].filter(x=>x.done).length}/${exercise.sets} completed`}else render()}
+function refreshEntry(id,i){let x=document.getElementById('ex-'+id),z=model.draft?.entries?.[id]?.[i];if(!x||!z)return;let row=x.querySelectorAll('.set-row')[i];for(let btn of row?.querySelectorAll('[data-field]')||[]){let k=btn.dataset.field;let strong=btn.querySelector('strong');if(strong)strong.innerHTML=z[k]?safe(z[k]):'<em>Tap to enter</em>'}}
+function editEntry(el){if(!model.draft)return;let x=byId(el.dataset.ex),z=model.draft.entries[el.dataset.ex]?.[Number(el.dataset.i)];if(!z)return;let field=el.dataset.entry,raw=el.value.replace(',', '.');if(field==='reps'||field==='seconds')raw=raw.replace(/[^\d]/g,'').slice(0,5);else {raw=raw.replace(/[^\d.]/g,'');let parts=raw.split('.');raw=parts[0].slice(0,5)+(parts.length>1?'.'+parts.slice(1).join('').slice(0,2):'')}z[field]=raw;if(el.value!==raw)el.value=raw;save()}
+function numberEntryOpen(id,i,field){const z=model.draft?.entries?.[id]?.[i];if(!z)return;entryModal={id,i,field,value:String(z[field]??'')};numberEntryRender();}
+function numberEntryRender(){if(!entryModal)return;document.getElementById('number-entry-overlay')?.remove();const e=entryModal,ex=byId(e.id),label=e.field==='weight'?'Weight (kg)':e.field==='seconds'?'Duration (seconds)':ex?.unit==='min'?'Duration (minutes)':'Repetitions';let wrap=document.createElement('div');wrap.id='number-entry-overlay';wrap.className='number-overlay';wrap.innerHTML=`<div class="number-modal" role="dialog" aria-modal="true" aria-label="Enter ${label}"><div class="flex-between"><div><p class="kicker">SET ${e.i+1} · ${safe(cardioMachineFor(model.draft,ex)?.name||ex?.name||'')}</p><h2>${label}</h2></div><button class="number-close" type="button" data-act="numberCancel" aria-label="Close keypad">×</button></div><div class="number-display" id="number-display" role="status" aria-live="polite">${safe(e.value)||'0'}</div><p class="number-help">Tap the large digits to enter your number. No second iPhone keyboard.</p><div class="number-grid">${['1','2','3','4','5','6','7','8','9',e.field==='weight'?'.':'Clear','0','⌫'].map(k=>`<button type="button" data-act="numberKey" data-key="${safe(k)}" ${k==='⌫'?'aria-label="Backspace"':''}>${k}</button>`).join('')}</div><div class="number-actions"><button class="btn secondary" type="button" data-act="numberClear">Clear</button><button class="btn primary" type="button" data-act="numberDone">Save & close</button></div></div>`;document.body.appendChild(wrap);document.body.classList.add('number-open');}
+function cleanNumber(raw,field){raw=String(raw??'').replace(',','.');if(field!=='weight')return raw.replace(/[^0-9]/g,'').slice(0,5);let match=raw.replace(/[^0-9.]/g,'').split('.');return match[0].slice(0,5)+(match.length>1?'.'+match.slice(1).join('').slice(0,2):'')}
+function numberKey(k){if(!entryModal)return;let e=entryModal,value=e.value;if(k==='Clear')value='';else if(k==='⌫')value=value.slice(0,-1);else if(k==='.'&&value.includes('.'))return;else value+=k;e.value=cleanNumber(value,e.field);const d=document.getElementById('number-display');if(d)d.textContent=e.value||'0'}
+function numberEntryCommit(close){if(!entryModal)return;let e=entryModal,z=model.draft?.entries?.[e.id]?.[e.i];if(z){z[e.field]=cleanNumber(e.value,e.field);save();refreshEntry(e.id,e.i)}if(close){entryModal=null;document.getElementById('number-entry-overlay')?.remove();document.body.classList.remove('number-open')}}
+function doClick(el){if(el.dataset.page){tabTo(el.dataset.page);return}let a=el.dataset.act,id=el.dataset.id;if(a==='beginTraining'){beginTraining();return;}if(a==='showHomeArt'){
+  const exercise=byId(id);
+  const art=exercise&&homeCoachingArt(exercise);
+  if(art)showExerciseArt(exercise.name,art);
+  return;
+}if(applyGuideAction(a,el))return;if(['saveCustom','toggleCustomExercise','customClear','deleteCustom','editCustom','newCustom','editProgramme','cancelProgramme','resetProgramme','moveProgrammeExercise','removeAddon','monthChange','calendarDay','progressOverview','progressMetric','showArt','closeArt','numberClear','testSound','checkUpdate','guideClear','builderSearch','builderClear','builderPrompt','progressPeriod'].includes(a)){extraClick(el);return}if(a==='themeToggle'){model.prefs.theme=document.documentElement.dataset.theme==='dark'?'light':'dark';save();render()}else if(a==='open'){ui.openWorkout=id;if(id.startsWith('custom-')){let addon=model.prefs.rotationAddons.find(a=>a.id===id);ui.customReplace=addon?'add':'extra';ui.customTarget=addon?.after||(nextInfo().next.id.startsWith('custom-')?'A':nextInfo().next.id)}tabTo('workout')}else if(a==='start')startWorkout(id);else if(a==='startEx')startWorkout(id,el.dataset.focus);else if(a==='resume'){if(model.draft)startWorkout(model.draft.workout)}else if(a==='schedule')tabTo('schedule');else if(a==='manual'){model.prefs.manualNext=id;save();render();note(getWorkout(id).name+' selected as next workout')}else if(a==='automatic'){model.prefs.manualNext=null;save();render()}else if(a==='cardioMachine')selectCardioMachine(el);else if(a==='numberEntry')numberEntryOpen(id,Number(el.dataset.i),el.dataset.field);else if(a==='numberKey')numberKey(el.dataset.key);else if(a==='numberDone')numberEntryCommit(true);else if(a==='numberCancel')numberEntryCommit(true);else if(a==='tick')tick(id,Number(el.dataset.i));else if(a==='copy')copyPrevious(id);else if(a==='holdStart')holdStart(id,Number(el.dataset.i));else if(a==='holdPause')holdPause();else if(a==='holdDone')holdDone();else if(a==='holdTarget')holdDone(true);else if(a==='restPause'){if(rest.running){rest.remaining=Math.max(0,Math.ceil((rest.end-now())/1000));rest.running=false}else{rest.end=now()+rest.remaining*1000;rest.running=true}updateTimerDock()}else if(a==='restSkip')restStop();else if(a==='round'){let stage=id,max=stage==='Circuit'||stage==='Isometrics'?2:1;model.draft.rounds[stage]=Math.min(max,(model.draft.rounds[stage]||0)+1);save();render();note(`${stage}: round ${model.draft.rounds[stage]} recorded`)}else if(a==='editSessionExercises')startSessionExerciseEdit();else if(a==='replaceSessionExercise')startSessionExerciseEdit(id);else if(a==='removeSessionExercise')changeSessionExercise(id);else if(a==='moveSessionExercise')moveSessionExercise(id,Number(el.dataset.step));else if(a==='selectSessionExercise')chooseSessionExercise(byId(id));else if(a==='pauseWorkout')tabTo('train');else if(a==='discard'){if(confirm('Discard your unfinished draft? Saved workouts will remain.')){model.draft=null;save();holdStop(false);restStop();tabTo('home')}}else if(a==='finish')finish();else if(a==='historyDetail'){ui.historyId=id;tabTo('historyDetail')}else if(a==='deleteHistory'){if(confirm('Delete this completed workout? This cannot be undone.')){model.sessions=model.sessions.filter(s=>s.id!==id);save();tabTo('history')}}else if(a==='backup')backup();else if(a==='csv')csv();else if(a==='saveAssessment'){let left=Number($('#ankle-left').value),right=Number($('#ankle-right').value);if(!$('#ankle-left').value||!$('#ankle-right').value||!Number.isFinite(left)||!Number.isFinite(right)||left<0||right<0||left>40||right>40){note('Enter knee-to-wall distances from 0 to 40 cm.');return}model.assessments.push({date:now(),left,right,hip:Number($('#hip-quality').value),shoulder:Number($('#shoulder-quality').value)});save();render();note('Mobility assessment saved.')}}
+
+function extraClick(el){let a=el.dataset.act,id=el.dataset.id;if(a==='toggleCustomExercise'){let ids=ui.customSelected;ui.customSelected=ids.includes(id)?ids.filter(k=>k!==id):[...ids,id];const scroll=window.scrollY;render();window.scrollTo(0,scroll)}else if(a==='customClear'){ui.customSelected=[];render()}else if(a==='saveCustom')saveCustom();else if(a==='deleteCustom'){if(confirm('Delete custom workout? Completed sessions are kept.')){if(model.draft?.workout===id){note('Finish or discard this workout draft before deleting.');return}model.customWorkouts=model.customWorkouts.filter(w=>w.id!==id);model.prefs.rotationAddons=model.prefs.rotationAddons.filter(a=>a.id!==id);save();render()}}else if(a==='removeAddon'){model.prefs.rotationAddons=model.prefs.rotationAddons.filter(z=>z.id!==id);save();render();note('Removed from rotation; workout history retained.')}else if(a==='newCustom')beginBuilder();else if(a==='editCustom'){const workout=cleanCustom(id);if(workout)beginBuilder(workout)}else if(a==='editProgramme'){const workout=getWorkout(id);if(workout.exercises.length)beginBuilder(workout,true)}else if(a==='cancelProgramme'){leaveProgrammeEditor(ui.editingProgramme)}else if(a==='resetProgramme'){const workout=PROGRAMME.find(item=>item.id===ui.editingProgramme)||makePersonalPlan(model.profile).find(item=>item.id===ui.editingProgramme);if(workout)ui.customSelected=defaultWorkoutOrder(workout).exercises.map(exercise=>exercise.id);render()}else if(a==='moveProgrammeExercise'){moveProgrammeExercise(id,Number(el.dataset.step))}else if(a==='monthChange'){ui.monthOffset+=Number(el.dataset.step);render()}else if(a==='calendarDay'){let day=Number(el.dataset.day),base=new Date(),first=new Date(base.getFullYear(),base.getMonth()+ui.monthOffset,1);let list=model.sessions.filter(s=>{let d=dateOf(s.date);return d.getFullYear()===first.getFullYear()&&d.getMonth()===first.getMonth()&&d.getDate()===day});let box=$('#calendar-details');if(box){box.innerHTML=`<h3>${day} ${first.toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h3>`+(list.length?list.map(s=>`<button class="history-row" data-act="historyDetail" data-id="${safe(s.id)}"><span>${safe((s.workoutName||getWorkout(s.workout).name))} · ${totalSets(s)} sets</span>${icon('arrow')}</button>`).join(''):'<p>No workout recorded on this date.</p>');box.scrollIntoView({behavior:'smooth',block:'nearest'})}}else if(a==='progressOverview'){ui.progressOverview=ui.progressOverview===el.dataset.tab?null:el.dataset.tab;renderKeepingPosition('[data-act="progressOverview"][data-tab="'+el.dataset.tab+'"]')}else if(a==='progressMetric'){ui.progressMetric=el.dataset.metric;renderKeepingPosition('[data-act="progressMetric"][data-metric="'+el.dataset.metric+'"]')}else if(a==='progressPeriod'){ui.statPeriod=Number(el.dataset.days)||28;renderKeepingPosition('[data-act="progressPeriod"][data-days="'+ui.statPeriod+'"]')}else if(a==='showArt'){ui.guideId=id;lightbox()}else if(a==='closeArt')el.closest('dialog')?.close();else if(a==='numberClear'){if(entryModal){entryModal.value='';document.getElementById('number-display').textContent='0'}}else if(a==='testSound'){audioUnlock();beep('start');setTimeout(()=>beep('finish'),400)}else if(a==='builderSearch'){ui.builderSearch=$('#builder-search').value.trim();render()}else if(a==='builderPrompt'){let current=ui.builderSearch||'';let val=prompt('Type your search',current);if(val!==null){ui.builderSearch=val.trim();render();setTimeout(()=>{let target=document.getElementById('builder-search');if(target)target.value=ui.builderSearch},10)}}else if(a==='guideClear'){ui.guideSearch='';renderKeepingPosition('#guide-search')}else if(a==='builderClear'){ui.builderSearch='';renderKeepingPosition('#builder-search')}else if(a==='checkUpdate'){note('Checking for a new version…');Promise.resolve(navigator.serviceWorker?.getRegistration?.()).then(reg=>reg?.update?.()).catch(()=>{}).finally(()=>{location.assign('./?update='+Date.now())})}}
+
+document.addEventListener('click',ev=>{let b=ev.target.closest('[data-page],[data-act],button[data-theme],button[data-color]');if(!b)return;if(b.dataset.theme){model.prefs.theme=b.dataset.theme;save();render();return}if(b.dataset.color){model.prefs.color=b.dataset.color;save();render();return}doClick(b)});
+document.addEventListener('input',ev=>{let el=ev.target;if(el.id==='custom-name'){ui.customName=el.value;return}if(el.id==='session-exercise-search'){ui.sessionSearch=el.value;$('#session-exercise-results').innerHTML=sessionExerciseResults();return}if(el.id==='builder-search'){ui.builderSearch=el.value;$('#builder-results').innerHTML=builderSearchResults();return}if(el.dataset.entry){editEntry(el);return}if(el.id==='session-notes'&&model.draft){model.draft.notes=el.value;save()}else if(el.id==='guide-search'){guideLimit=36;ui.guideSearch=el.value;$('#guide-plan').hidden=Boolean(el.value.trim());$('#guide-results').innerHTML=offlineGuideResults()}});
+document.addEventListener('change',async ev=>{let el=ev.target;if(el.dataset.treadmill){saveTreadmillField(el);return}if(el.id==='programme-edit-scope'){ui.editScope=el.value;return}if(el.id==='guide-group'){ui.groupSelection=el.value;guideLimit=36;renderKeepingPosition('#guide-group');return}if(el.id==='progress-exercise'){ui.progressId=el.value;ui.progressMetric=null;renderKeepingPosition('#progress-exercise');return}if(el.dataset.bodyweight){updateBodyweight(el);return}if(el.dataset.pref){model.prefs[el.dataset.pref]=Number(el.value);save();render()}else if(el.id==='volume-select'){model.prefs.volume=el.value;save();render()}else if(el.id==='sound-enabled'){model.prefs.sound=el.checked;save();render()}else if(el.name==='custom-mode'){ui.customReplace=el.value;render()}else if(el.id==='custom-target'){ui.customTarget=el.value;render()}else if(el.id==='builder-muscle'){ui.guideMuscle=el.value;render()}else if(el.id==='builder-type'){ui.guideType=el.value;render()}else if(el.id==='show-optional'){model.prefs.includeOptional=el.checked;save();render()}else if(el.id==='import-file'&&el.files?.[0]){try{let b=JSON.parse(await el.files[0].text()),state=b?.app==='my-strength'&&/^[23](?:\.\d+)*$/.test(String(b.version))?b.state:null;if(!state&&b.app==='my-strength'&&Array.isArray(b.sessions)){state=initial();state.sessions=b.sessions.map(s=>({...s,legacy:true}));state.migrated=true}if(!state||!Array.isArray(state.sessions)||!state.sessions.every(s=>s.entries&&typeof s.workout==='string'&&Number.isFinite(Number(s.date))))throw Error('Not a compatible backup');if(confirm(`Replace your current ${model.sessions.length} recorded workouts with ${state.sessions.length} from this backup?`)){model={...initial(),...state,prefs:{...initial().prefs,...state.prefs}};save();tabTo('train');note('Backup restored')}}catch(e){note('Import failed: '+e.message)}el.value=''}});
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&entryModal){numberEntryCommit(true)}if(ev.key==='Enter'&&(ev.target?.id==='guide-search'||ev.target?.id==='builder-search'))ev.preventDefault()});
+setInterval(()=>{if(rest.running){rest.remaining=Math.max(0,Math.ceil((rest.end-now())/1000));if(timerLast.rest!==rest.remaining){timerLast.rest=rest.remaining;if(rest.remaining===Math.ceil(Number(model.prefs.restSeconds)/2))beep('half');else if(rest.remaining>=1&&rest.remaining<=3)beep('last')}if(rest.remaining===0){beep('finish');restStop();note('Rest complete. Ready for the next set.')}else updateTimerDock()}tickHold();},180);
+function scanAdditions(draft, workout) {
+  return [...new Set(draft.scannedExercises || [])]
+    .filter(id => !workout.exercises.some(exercise => exercise.id === id))
+    .map(byId)
+    .filter(Boolean);
+}
+
+function scanExerciseList(draft) {
+  const workout = workoutForDraft(draft);
+  return [...workout.exercises, ...scanAdditions(draft, workout)];
+}
+
+function scannedExerciseLibrary() {
+  return Array.isArray(model?.scanLibrary) ? model.scanLibrary : [];
+}
+
+function addNamedMachineExercise(name, unit = 'kg') {
+  const label = name.trim().replace(/\s+/g, ' ');
+  if (!label || label.length > 100) return false;
+  const nameMatches = exercise => exercise.name.toLowerCase() === label.toLowerCase();
+  const workoutExercises = model.draft ? scanExerciseList(model.draft) : nextInfo().next.exercises;
+  const timed=unit==='min';
+  const existing = workoutExercises.find(nameMatches) || scannedExerciseLibrary()
+    .find(exercise=>nameMatches(exercise)&&(exercise.unit==='min')===timed);
+  const exercise = existing || {
+    id: 'scan-' + crypto.randomUUID(),
+    name: label,
+    kind: 'scanned',
+    unit: timed?'min':'kg',
+    sets: timed?1:3,
+    dose: timed?'Log minutes':'Log weight and reps',
+    muscles: [],
+  };
+  if (!existing) model.scanLibrary = [...scannedExerciseLibrary(), exercise];
+  return addExerciseToDraft(exercise);
+}
+
+function addMachineExercise(exerciseId) {
+  if (!['pulldown', 'legpress', 'rowc', 'extension'].includes(exerciseId)) {
+    note('Choose an exercise from the machine guide.');
+    return false;
+  }
+
+  const exercise = byId(exerciseId);
+  if (!exercise) {
+    note('Exercise not present in this tracker version.');
+    return false;
+  }
+
+  return addExerciseToDraft(exercise);
+}
+
+function addExerciseToDraft(exercise) {
+  const exerciseId = exercise.id;
+  if (!model.draft) {
+    const workoutId = nextInfo().next?.id || 'A';
+    if (workoutId.startsWith('custom-')) {
+      const addon = model.prefs.rotationAddons.find(item => item.id === workoutId);
+      ui.customReplace = addon ? 'add' : 'extra';
+      ui.customTarget = addon?.after || 'A';
+    }
+    startWorkout(workoutId,undefined,false);
+  }
+
+  const draft = model.draft;
+  if (!draft) return false;
+  const exists = scanExerciseList(draft).some(item => item.id === exerciseId);
+  if (!exists) {
+    draft.scannedExercises = [...(draft.scannedExercises || []), exerciseId];
+    if(draft.retiredExercises)draft.retiredExercises=draft.retiredExercises.filter(item=>item.id!==exerciseId);
+  }
+  if (!draft.entries[exerciseId]) draft.entries[exerciseId] = setDefaults(exercise);
+  save();
+  startWorkout(draft.workout, exerciseId,false);
+  note(exists ? 'Exercise already in this workout.' : 'Exercise added to your workout.');
+  return true;
+}
+
+window.MyStrengthAddMachine = addMachineExercise;
+window.MyStrengthAddNamedMachine = addNamedMachineExercise;
+
+async function init(){let local=getJSON(KEY,null);try{db=await openDb();const stored=await idbRead();model=stored&&typeof stored==='object'?stored:(local&&typeof local==='object'?local:initial());if(local&&stored&&Array.isArray(local.sessions)&&local.sessions.length>stored.sessions.length)model=local;}catch{model=local&&typeof local==='object'?local:initial()}model.prefs={...initial().prefs,...model.prefs};model.prefs.rotationAddons=Array.isArray(model.prefs.rotationAddons)?model.prefs.rotationAddons:[];model.schema=3;model.sessions=Array.isArray(model.sessions)?model.sessions:[];model.assessments=Array.isArray(model.assessments)?model.assessments:[];model.customWorkouts=Array.isArray(model.customWorkouts)?model.customWorkouts:[];migrateLegacy();render();observeOfflineLibrary();}
+init();
+</script>
+</body></html>
