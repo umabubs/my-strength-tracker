@@ -1,7 +1,7 @@
 'use strict';
 
 const CACHE_PREFIX='umabubs-strength-tracker-assets-';
-const CORE_CACHE=CACHE_PREFIX+'v341';
+const CORE_CACHE=CACHE_PREFIX+'v342';
 const LIBRARY_CACHE=CACHE_PREFIX+'library-v340';
 const CORE=[
   "./",
@@ -11,6 +11,10 @@ const CORE=[
   "./style.css?v=3.4.0",
   "./ai.css?v=3.4.0",
   "./machines.json",
+  "./images/workouts/a-lower-body.webp",
+  "./images/workouts/b-upper-body.webp",
+  "./images/workouts/c-full-body.webp",
+  "./images/workouts/d-home.webp",
   "./manifest.webmanifest",
   "./images/skull-crusher.webp",
   "./images/conventional-deadlift.webp",
