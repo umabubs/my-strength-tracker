@@ -1,7 +1,7 @@
 'use strict';
 
 const CACHE_PREFIX='umabubs-strength-tracker-assets-';
-const CORE_CACHE=CACHE_PREFIX+'v342';
+const CORE_CACHE=CACHE_PREFIX+'v343';
 const LIBRARY_CACHE=CACHE_PREFIX+'library-v340';
 const CORE=[
   "./",
